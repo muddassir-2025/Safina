@@ -25,6 +25,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -578,6 +579,13 @@ fun ReadHost(
     var pendingUploadTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var moveTarget by remember { mutableStateOf<Pair<Set<String>, String>?>(null) } // docIds + from collection
 
+    fun landingRoute(collection: DisplayCollection): ReadRoute {
+        val direct = collection.categories.singleOrNull()
+            ?.takeIf { it.title.equals(collection.title, ignoreCase = true) }
+        return if (direct != null) ReadRoute.Documents(collection.id, direct.id)
+        else ReadRoute.Categories(collection.id)
+    }
+
     val adminAuthToken = AdminSession.authToken
     LaunchedEffect(developerMode, adminAuthToken, token) {
         if (developerMode) admin.load() else admin.reset()
@@ -600,7 +608,7 @@ fun ReadHost(
         }
         val found = collections.firstOrNull { it.slug == slug }
         if (found != null) {
-            route = ReadRoute.Categories(found.id)
+            route = landingRoute(found)
             onInitialHandled()
         } else if (!treeLoading) {
             onInitialHandled()
@@ -651,7 +659,10 @@ fun ReadHost(
                     developerMode = developerMode,
                     admin = admin,
                     onOpenQuran = onOpenQuran,
-                    onOpenCollection = { id -> route = ReadRoute.Categories(id) }
+                    onOpenCollection = { id ->
+                        val selected = collections.firstOrNull { it.id == id }
+                        route = if (selected != null) landingRoute(selected) else ReadRoute.Categories(id)
+                    }
                 )
 
                 is ReadRoute.Categories -> {
@@ -686,6 +697,8 @@ fun ReadHost(
                                 route = ReadRoute.Documents(collection.id, category.id)
                             }
                         }
+                        val directCategory = collection.categories.singleOrNull()
+                            ?.takeIf { it.title.equals(collection.title, ignoreCase = true) }
                         DocumentsScreen(
                             collection = collection,
                             category = category,
@@ -694,7 +707,13 @@ fun ReadHost(
                             token = token,
                             developerMode = developerMode,
                             admin = admin,
-                            onBack = { route = ReadRoute.Categories(collection.id) },
+                            onBack = {
+                                route = if (directCategory?.id == category.id) ReadRoute.Library
+                                else ReadRoute.Categories(collection.id)
+                            },
+                            onOpenCategories = if (directCategory?.id == category.id) {
+                                { route = ReadRoute.Categories(collection.id) }
+                            } else null,
                             onOpenDocument = { doc ->
                                 route = ReadRoute.Reader(doc.id, doc.title, collection.id, category.id)
                             },
@@ -1375,7 +1394,8 @@ private fun DocumentsScreen(
     onOpenDocument: (DisplayDoc) -> Unit,
     onEditDocument: (DisplayDoc) -> Unit,
     onUpload: () -> Unit,
-    onRequestMove: (Set<String>) -> Unit
+    onRequestMove: (Set<String>) -> Unit,
+    onOpenCategories: (() -> Unit)? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1421,6 +1441,11 @@ private fun DocumentsScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title = category.title, onBack = onBack) {
             if (isAdmin) {
+                if (onOpenCategories != null) {
+                    TextButton(onClick = onOpenCategories) {
+                        Text("Categories", fontSize = 12.sp, color = SafinaAccent)
+                    }
+                }
                 if (!selectionMode && tab == DocTab.Documents) {
                     TextButton(onClick = { selectionMode = true; selected = emptySet() }) {
                         Text("Select", fontSize = 12.5.sp, color = SafinaInk)
@@ -1499,10 +1524,11 @@ private fun DocumentsScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
-            items(visible, key = { it.id }) { doc ->
+            itemsIndexed(visible, key = { _, doc -> doc.id }) { index, doc ->
                 val bookmarked = repo.isBookmarked(doc.id)
                 val isSelected = doc.id in selected
                 DocumentCard(
+                    index = index + 1,
                     doc = doc,
                     showCategory = tab != DocTab.Documents && doc.categoryId != category.id,
                     bookmarked = bookmarked,
@@ -1616,6 +1642,7 @@ private fun SmalledInfoLine(text: String) {
 
 @Composable
 private fun DocumentCard(
+    index: Int,
     doc: DisplayDoc,
     showCategory: Boolean,
     bookmarked: Boolean,
@@ -1642,9 +1669,25 @@ private fun DocumentCard(
                 RoundedCornerShape(16.dp)
             )
             .clickable(onClick = onClick)
-            .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
+            .padding(start = 12.dp, end = 6.dp, top = 12.dp, bottom = 12.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(SafinaField),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                index.toString().padStart(2, '0'),
+                fontSize = 12.sp,
+                color = SafinaInk,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
             Text(
                 doc.title,

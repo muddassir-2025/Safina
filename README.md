@@ -148,4 +148,5 @@ The same `src/app.ts` runs on a Render free web service:
 - **Bundled Hadith chapters.** The six Markdown chapters in `content/hadith/` can
   be imported or refreshed in the published Hadith collection with
   `node --env-file=.env.local --import tsx scripts/import-hadith.ts` (idempotent;
-  each chapter becomes a category with one document).
+  all six chapters become numbered document subcards inside a single Hadith
+  category, so opening Hadith shows a surah-style subcard list).

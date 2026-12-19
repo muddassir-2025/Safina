@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -110,7 +109,7 @@ private fun HomeDestination(title: String, widget: HomeWidget?, onClick: () -> U
     Box(
         Modifier
             .fillMaxWidth()
-            .heightIn(min = 112.dp)
+            .height(180.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(SafinaSurface)
             .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
@@ -173,7 +172,6 @@ fun HomeScreen(
     onOpenDhikr: () -> Unit,
     onOpenSettings: () -> Unit
 ) {
-    val palette = LocalSafinaPalette.current
     Column(
         Modifier
             .fillMaxSize()
@@ -236,23 +234,14 @@ fun HomeScreen(
             Spacer(Modifier.height(16.dp))
             HomeDestination("Learn Islam", learnWidget) { onOpenCollection("learn_islam") }
 
-            Spacer(Modifier.height(32.dp))
-            Text(
-                "RECENTLY USED DHIKR",
-                fontSize = 11.sp,
-                color = palette.muted,
-                letterSpacing = 1.4.sp,
-                fontWeight = FontWeight.SemiBold
-            )
-            Spacer(Modifier.height(12.dp))
-
+            Spacer(Modifier.height(16.dp))
             if (recentZikr != null) {
                 val progress = if (recentZikr.target <= 0) 0f
                 else (recentCount.toFloat() / recentZikr.target).coerceIn(0f, 1f)
                 Box(
                     Modifier
                         .fillMaxWidth()
-                        .height(148.dp)
+                        .height(180.dp)
                         .clip(RoundedCornerShape(28.dp))
                         .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
                         .clickable { onOpenZikr(recentZikr) }
@@ -328,19 +317,13 @@ fun HomeScreen(
                     }
                 }
             } else {
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .clickable { onOpenDhikr() }
-                        .padding(vertical = 18.dp),
-                    contentAlignment = Alignment.CenterStart
-                ) {
-                    Text(
-                        "Open the Dhikr tab to choose your first dhikr.",
-                        fontSize = 13.sp,
-                        color = palette.muted
+                HomeDestination(
+                    title = "Dhikr",
+                    widget = HomeWidget(
+                        text = "Open the Dhikr tab to choose your first dhikr.",
+                        source = ""
                     )
-                }
+                ) { onOpenDhikr() }
             }
         }
     }

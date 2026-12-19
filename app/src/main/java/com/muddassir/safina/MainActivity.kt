@@ -137,7 +137,10 @@ fun ZikrApp() {
         }
         val (categoryTitle, doc) = docs.randomOrNull() ?: return null
         val text = doc.excerpt.ifBlank { doc.title }
-        return HomeWidget(text = text, source = categoryTitle.ifBlank { collection.title })
+        return HomeWidget(
+            text = text,
+            source = doc.title.ifBlank { categoryTitle.ifBlank { collection.title } }
+        )
     }
 
     fun refreshHomeWidgets() {
@@ -147,13 +150,13 @@ fun ZikrApp() {
             hadithWidget = hadithDoc?.let { doc ->
                 HomeWidget(
                     text = doc.excerpt.ifBlank { markdownToPlainText(doc.content).take(180) },
-                    source = doc.categoryTitle.ifBlank { doc.title }
+                    source = doc.title.ifBlank { doc.categoryTitle }
                 )
             } ?: widgetFromTree("hadith")
             learnWidget = learnDoc?.let { doc ->
                 HomeWidget(
                     text = doc.excerpt.ifBlank { markdownToPlainText(doc.content).take(180) },
-                    source = doc.categoryTitle.ifBlank { doc.title }
+                    source = doc.title.ifBlank { doc.categoryTitle }
                 )
             } ?: widgetFromTree("learn_islam") ?: HomeWidget(
                 text = "Foundations, practice and understanding of Islam.",

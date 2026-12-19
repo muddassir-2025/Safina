@@ -1,7 +1,7 @@
 /**
  * Imports the bundled Hadith chapter markdown files into the published
- * "hadith" collection. Each chapter becomes a category containing its document.
- * Idempotent: rerunning updates matching category/document titles.
+ * "hadith" collection as six document subcards in a single "Hadith" category.
+ * Idempotent: rerunning updates matching document titles and preserves ids.
  *
  * Run: node --env-file=.env.local --import tsx scripts/import-hadith.ts
  */
@@ -64,39 +64,57 @@ async function main() {
   const hadith = snapshot.collections.find((c) => c.slug === "hadith");
   if (!hadith) throw new Error("Published hadith collection is missing");
 
-  for (const file of files) {
-    const title = CHAPTER_TITLES[file] ?? fallbackTitle(file);
-    const content = readFileSync(join(dir, file), "utf8");
-
-    let category = hadith.categories.find(
-      (c) => c.title.toLowerCase() === title.toLowerCase()
-    );
-    if (!category) {
-      category = {
-        id: randomUUID(),
-        title,
-        description: "",
-        sortOrder: hadith.categories.length,
-        documents: [],
-      };
-      hadith.categories.push(category);
-    }
-
-    const existingDoc = category.documents.find(
-      (d) => d.title.toLowerCase() === title.toLowerCase()
-    );
-    if (existingDoc) {
-      existingDoc.content = content;
-      existingDoc.sortOrder = 0;
-    } else {
-      category.documents.push({
-        id: randomUUID(),
-        title,
-        content,
-        sortOrder: category.documents.length,
-      });
+  const legacyTitles = new Set(
+    Object.values(CHAPTER_TITLES).map((title) => title.toLowerCase())
+  );
+  const chapterTitles = new Set(
+    files.map((file) => (CHAPTER_TITLES[file] ?? fallbackTitle(file)).toLowerCase())
+  );
+  const existingByTitle = new Map<string, { id: string }>();
+  for (const existingCategory of hadith.categories) {
+    for (const doc of existingCategory.documents) {
+      existingByTitle.set(doc.title.toLowerCase(), doc);
     }
   }
+
+  let category = hadith.categories.find(
+    (c) => c.title.toLowerCase() === "hadith"
+  );
+  if (!category) {
+    category = {
+      id: randomUUID(),
+      title: "Hadith",
+      description: "",
+      sortOrder: 0,
+      documents: [],
+    };
+  }
+  const target = category;
+  const extraDocs = target.documents.filter(
+    (doc) => !chapterTitles.has(doc.title.toLowerCase())
+  );
+  target.documents = [
+    ...files.map((file, index) => {
+      const title = CHAPTER_TITLES[file] ?? fallbackTitle(file);
+      const existing = existingByTitle.get(title.toLowerCase());
+      return {
+        id: existing?.id ?? randomUUID(),
+        title,
+        content: readFileSync(join(dir, file), "utf8"),
+        sortOrder: index,
+      };
+    }),
+    ...extraDocs.map((doc, index) => ({
+      ...doc,
+      sortOrder: files.length + index,
+    })),
+  ];
+  // Replace the old one-category-per-chapter import with one "Hadith"
+  // category whose documents render as subcards (like Quran surahs).
+  const otherCategories = hadith.categories
+    .filter((c) => c.id !== target.id && !legacyTitles.has(c.title.toLowerCase()))
+    .map((c, index) => ({ ...c, sortOrder: index + 1 }));
+  hadith.categories = [target, ...otherCategories];
 
   const publish = await call("/admin/content/publish", {
     method: "POST",
