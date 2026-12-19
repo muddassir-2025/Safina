@@ -117,3 +117,17 @@ The same `src/app.ts` runs on a Render free web service:
   `scripts/e2e.sh` using a real Neon Auth session.
 - `/auth/me` never creates a profile row; a row appears when the user claims a
   channel name (required before publishing).
+- **Media tab restrictions are enforced by an allowlist, not by YouTube.** The
+  Android WebView only navigates to the Subscriptions feed, individual videos,
+  account pages and Google sign-in; Shorts links are rewritten to normal watch
+  pages so the vertical Shorts feed cannot be opened. Recommendation shelves and
+  comments are hidden by injected CSS/JS, which is best-effort — YouTube controls
+  its own pages and can change their layout, and its player may still surface
+  content outside Safina's control. Using YouTube inside a WebView is also subject
+  to YouTube's terms and policies.
+- **Reading content is dynamic.** Hadith and Learn Islam collections live in the
+  backend content tables and are managed through the server-enforced admin API
+  (draft → atomic publish, optimistic version/revision conflict checks). Markdown
+  rendering on Android supports headings, paragraphs, emphasis, lists, quotes,
+  code blocks, links and dividers; more advanced Markdown extensions are shown as
+  plain text.

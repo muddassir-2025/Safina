@@ -29,6 +29,13 @@
       "when": 1794600000000,
       "tag": "0003_hidden_bundled_scenes",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1797693474358,
+      "tag": "0004_bored_diamondback",
+      "breakpoints": true
     }
   ]
 }

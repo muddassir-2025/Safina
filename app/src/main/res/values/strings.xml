@@ -136,4 +136,16 @@
     <string name="quran_detail_title">Verse</string>
     <string name="quran_detail_saved">Saved</string>
     <string name="quran_detail_set_current">Show on Quran card</string>
+
+    <!-- Hadith reminders -->
+    <string name="widget_hadith_reminder_title">Hadith Reminder</string>
+    <string name="widget_hadith_reminder_description">A daily hadith reminder to encourage reflection</string>
+    <string name="widget_hadith_loading">Loading a hadith…</string>
+    <string name="hadith_notification_channel">Hadith reminders</string>
+    <string name="hadith_notification_channel_desc">New hadith notifications</string>
+    <string name="hadith_reminders_title">Hadith Reminders</string>
+    <string name="hadith_reminders_enabled">Enable Hadith reminders</string>
+    <string name="hadith_reminders_note">Shows a random published hadith on your schedule</string>
+    <string name="hadith_reminders_interval">New hadith every</string>
+    <string name="hadith_reminders_hours">%1$d hr</string>
 </resources>

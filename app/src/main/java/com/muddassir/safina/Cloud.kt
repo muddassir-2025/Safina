@@ -166,6 +166,19 @@ object Api {
         if (text.isBlank()) null else JSONObject(text)
     }.getOrElse { if (it is ApiException) throw it else throw ApiException(0, it.message ?: "Network error") }
 
+    /** Generic JSON request used by the reading-library content API. */
+    suspend fun requestJson(
+        method: String,
+        path: String,
+        token: String? = null,
+        adminToken: String? = null,
+        body: JSONObject? = null,
+        headers: Map<String, String> = emptyMap()
+    ): JSONObject? = withColdStartRetry {
+        val text = execute(method, path, token, adminToken, body, headers)
+        if (text.isBlank()) null else JSONObject(text)
+    }
+
     /* ---------------- auth ---------------- */
 
     suspend fun me(token: String): RemoteProfile = withColdStartRetry {

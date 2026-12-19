@@ -72,32 +72,47 @@ data class SafinaPalette(
 )
 
 internal val LightPalette = SafinaPalette(
-    ink = Color(0xFF3D453E),
-    muted = Color(0xFF6C756D),
-    accent = Color(0xFF5E7A62),
-    warm = Color(0xFFB8875C),
-    surface = Color(0xFFFFFBF1),
-    field = Color.White.copy(alpha = 0.62f),
-    border = Color.White.copy(alpha = 0.82f),
-    onInk = Color(0xFFF6F2E6),
-    backdropTop = Color(0xFFF3F0E3),
-    backdropMid = Color(0xFFE7EEEA),
-    backdropBottom = Color(0xFFEDE9E0)
+    ink = Color(0xFF1A1A1A),
+    muted = Color(0xFF7A756D),
+    accent = Color(0xFFD97757),
+    warm = Color(0xFFD97757),
+    surface = Color(0xFFFFFFFF),
+    field = Color(0xFFF1EEE6),
+    border = Color(0x14000000),
+    onInk = Color(0xFFFAF9F5),
+    backdropTop = Color(0xFFFAF9F5),
+    backdropMid = Color(0xFFFAF9F5),
+    backdropBottom = Color(0xFFFAF9F5)
 )
 
+// Calm dark-first palette: #0d0d0d background, #1a1a1a surfaces, #262626 controls.
+// Warmth never tints dark mode; it only affects the light theme.
 internal val DarkPalette = SafinaPalette(
-    ink = Color(0xFFE8E3D4),
-    muted = Color(0xFFA3AA9F),
-    accent = Color(0xFF91AF8C),
-    warm = Color(0xFFD6A77E),
-    surface = Color(0xFF1C231E),
-    field = Color(0xFF252E27),
-    border = Color(0xFF39433A),
-    onInk = Color(0xFF15201A),
-    backdropTop = Color(0xFF111613),
-    backdropMid = Color(0xFF18201B),
-    backdropBottom = Color(0xFF0F1411)
+    ink = Color(0xFFF5F5F5),
+    muted = Color(0xFF8A8A8A),
+    accent = Color(0xFFD97757),
+    warm = Color(0xFFD97757),
+    surface = Color(0xFF1A1A1A),
+    field = Color(0xFF262626),
+    border = Color(0x14FFFFFF),
+    onInk = Color(0xFF121212),
+    backdropTop = Color(0xFF0D0D0D),
+    backdropMid = Color(0xFF0D0D0D),
+    backdropBottom = Color(0xFF0D0D0D)
 )
+
+/** Light mode only: blend the warm palette a little toward sand by [warmth]. */
+internal fun lightPaletteWithWarmth(warmth: Float): SafinaPalette {
+    val w = warmth.takeIf { it.isFinite() }?.coerceIn(0f, 1f) ?: 0f
+    if (w <= 0.001f) return LightPalette
+    val sand = Color(0xFFE3D3B4)
+    return LightPalette.copy(
+        surface = lerp(LightPalette.surface, Color(0xFFFBF1DD), w * 0.35f),
+        backdropTop = lerp(LightPalette.backdropTop, sand, w * 0.25f),
+        backdropMid = lerp(LightPalette.backdropMid, sand, w * 0.16f),
+        backdropBottom = lerp(LightPalette.backdropBottom, sand, w * 0.22f)
+    )
+}
 
 val LocalSafinaPalette = androidx.compose.runtime.staticCompositionLocalOf { LightPalette }
 
@@ -121,43 +136,45 @@ fun AppBackdrop(
         val palette = LocalSafinaPalette.current
         // The glow tints are picked per theme, otherwise they wash out dark mode.
         val dark = palette.backdropTop.luminance() < 0.35f
-        val glowA = if (dark) Color(0xFF31452F).copy(alpha = 0.55f)
-        else Color(0xFFBFD8C4).copy(alpha = 0.42f)
-        val glowB = if (dark) Color(0xFF23303C).copy(alpha = 0.55f)
-        else Color(0xFFC6D8E8).copy(alpha = 0.45f)
-        val mote = if (dark) Color(0xFFC8D8CB) else Color.White
         Canvas(Modifier.fillMaxSize()) {
             drawRect(
                 Brush.verticalGradient(
                     listOf(palette.backdropTop, palette.backdropMid, palette.backdropBottom)
                 )
             )
-            val drift = sin(time * TWO_PI * 0.25f)
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(glowA, Color.Transparent),
-                    center = Offset(size.width * (0.18f + drift * 0.05f), size.height * 0.16f),
-                    radius = size.width * 0.75f
-                ),
-                radius = size.width * 0.75f,
-                center = Offset(size.width * (0.18f + drift * 0.05f), size.height * 0.16f)
-            )
-            drawCircle(
-                Brush.radialGradient(
-                    listOf(glowB, Color.Transparent),
-                    center = Offset(size.width * (0.88f - drift * 0.04f), size.height * 0.72f),
-                    radius = size.width * 0.8f
-                ),
-                radius = size.width * 0.8f,
-                center = Offset(size.width * (0.88f - drift * 0.04f), size.height * 0.72f)
-            )
-            repeat(14) { i ->
-                val phase = (time * 0.35f + i * 0.137f) % 1f
-                val x = ((i * 0.173f) % 1f) * size.width +
-                    sin((time + i) * TWO_PI * 0.5f) * size.width * 0.015f
-                val y = size.height * (1.05f - phase * 1.1f)
-                val a = (1f - phase) * if (dark) 0.09f else 0.16f
-                drawCircle(mote.copy(alpha = a), size.width * 0.0022f, Offset(x, y))
+            if (dark) {
+                // Quiet flat dark canvas with an almost imperceptible tonal lift.
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(Color(0xFF151515), Color.Transparent),
+                        center = Offset(size.width * 0.2f, size.height * 0.05f),
+                        radius = size.width * 0.85f
+                    ),
+                    radius = size.width * 0.85f,
+                    center = Offset(size.width * 0.2f, size.height * 0.05f)
+                )
+            } else {
+                val glowA = Color(0xFFE6D8C6).copy(alpha = 0.28f)
+                val glowB = Color(0xFFD9DFD2).copy(alpha = 0.24f)
+                val drift = sin(time * TWO_PI * 0.25f)
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(glowA, Color.Transparent),
+                        center = Offset(size.width * (0.18f + drift * 0.05f), size.height * 0.16f),
+                        radius = size.width * 0.75f
+                    ),
+                    radius = size.width * 0.75f,
+                    center = Offset(size.width * (0.18f + drift * 0.05f), size.height * 0.16f)
+                )
+                drawCircle(
+                    Brush.radialGradient(
+                        listOf(glowB, Color.Transparent),
+                        center = Offset(size.width * (0.88f - drift * 0.04f), size.height * 0.72f),
+                        radius = size.width * 0.8f
+                    ),
+                    radius = size.width * 0.8f,
+                    center = Offset(size.width * (0.88f - drift * 0.04f), size.height * 0.72f)
+                )
             }
         }
         content()
@@ -563,20 +580,20 @@ fun MinimalSwitch(checked: Boolean, modifier: Modifier = Modifier) {
         label = "switch"
     )
     val track by animateColorAsState(
-        if (checked) SafinaAccent else Color(0xFFDAD5C8), label = "track"
+        if (checked) SafinaAccent else SafinaBorder, label = "track"
     )
     Box(
         modifier
-            .width(38.dp)
-            .height(22.dp)
+            .width(46.dp)
+            .height(27.dp)
             .clip(CircleShape)
             .background(track)
     ) {
         Box(
             Modifier
-                .offset(x = (2f + 16f * t).dp)
+                .offset(x = (2f + 20f * t).dp)
                 .align(Alignment.CenterStart)
-                .size(18.dp)
+                .size(22.dp)
                 .shadow(2.dp, CircleShape)
                 .clip(CircleShape)
                 .background(Color(0xFFFFFDF7))

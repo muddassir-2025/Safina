@@ -18,7 +18,12 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -34,10 +39,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.muddassir.safina.hadith.HadithWorkScheduler
+import com.muddassir.safina.quran.ui.QuranExpandedOverlay
+import com.muddassir.safina.quran.ui.QuranSettingsSheet
+import com.muddassir.safina.quran.ui.rememberQuranHubState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -103,6 +113,43 @@ fun ZikrApp() {
     var htmlVersion by remember { mutableIntStateOf(0) }
     var thumbVersion by remember { mutableIntStateOf(0) }
     var quranOpenRequest by remember { mutableStateOf(false) }
+    var currentTab by remember { mutableStateOf(AppTab.Home) }
+    var settingsOpen by remember { mutableStateOf(false) }
+    var quranExpanded by remember { mutableStateOf(false) }
+    var quranSettingsOpen by remember { mutableStateOf(false) }
+    var readCollectionRequest by remember { mutableStateOf<String?>(null) }
+    var devModePref by remember { mutableStateOf(store.developerMode) }
+    var lastUsedZikrId by remember { mutableStateOf(store.lastUsedZikrId) }
+    val quranState = rememberQuranHubState()
+    val contentRepo = remember { ContentRepository(context) }
+    val mediaWeb = remember { MediaWebState(context) }
+    DisposableEffect(Unit) { onDispose { mediaWeb.destroy() } }
+    var tree by remember { mutableStateOf(contentRepo.cachedTree()) }
+    var treeLoading by remember { mutableStateOf(false) }
+    var contentVersion by remember { mutableIntStateOf(0) }
+
+    fun refreshTree() {
+        scope.launch {
+            treeLoading = true
+            try {
+                val loaded = withContext(Dispatchers.IO) { contentRepo.fetchTree(CloudSession.token) }
+                tree = loaded
+                contentVersion++
+            } catch (_: Exception) {
+                // Keep the cached tree when offline.
+            } finally {
+                treeLoading = false
+            }
+        }
+    }
+    LaunchedEffect(CloudSession.token) { refreshTree() }
+    LaunchedEffect(currentTab) {
+        if (currentTab == AppTab.Read) refreshTree()
+        if (currentTab == AppTab.Media) mediaWeb.onMediaShown()
+    }
+    LaunchedEffect(Unit) {
+        runCatching { HadithWorkScheduler.ensureScheduled(context) }
+    }
 
     // Seed the bundled default scenes once, on first launch.
     LaunchedEffect(Unit) {
@@ -127,6 +174,7 @@ fun ZikrApp() {
     var profileOpen by remember { mutableStateOf(false) }
     var channelSheetOpen by remember { mutableStateOf(false) }
     var adminDashboardOpen by remember { mutableStateOf(false) }
+    var adminLoginOpen by remember { mutableStateOf(false) }
 
     // After a Google sign-in, ask for the channel name once.
     LaunchedEffect(CloudSession.token) {
@@ -150,7 +198,10 @@ fun ZikrApp() {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
                 Lifecycle.Event.ON_RESUME -> appPaused = false
-                Lifecycle.Event.ON_PAUSE -> appPaused = true
+                Lifecycle.Event.ON_PAUSE -> {
+                    appPaused = true
+                    mediaWeb.flush()
+                }
                 else -> Unit
             }
         }
@@ -158,7 +209,10 @@ fun ZikrApp() {
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
     LaunchedEffect(appPaused) {
-        if (appPaused) return@LaunchedEffect
+        if (appPaused) {
+            refreshTree()
+            return@LaunchedEffect
+        }
         var previous = 0L
         while (true) {
             withFrameNanos { now ->
@@ -305,7 +359,8 @@ fun ZikrApp() {
         onStudio = { screen = AppScreen.Studio },
         onQuran = {
             screen = AppScreen.Dashboard
-            quranOpenRequest = true
+            currentTab = AppTab.Home
+            quranExpanded = true
         },
         signedIn = CloudSession.signedIn,
         identity = (CloudSession.profile?.channelName ?: CloudSession.profile?.email ?: CloudSession.emailUser)
@@ -318,42 +373,103 @@ fun ZikrApp() {
         }
     )
 
-    CompositionLocalProvider(
-        LocalSafinaPalette provides if (darkMode) DarkPalette else LightPalette
-    ) {
+    val palette = if (darkMode) DarkPalette else lightPaletteWithWarmth(quranState.themeWarmth)
+    val colorScheme = if (darkMode) darkColorScheme(
+        primary = palette.accent, onPrimary = palette.onInk,
+        primaryContainer = palette.field, onPrimaryContainer = palette.ink,
+        background = palette.backdropBottom, onBackground = palette.ink,
+        surface = palette.surface, onSurface = palette.ink,
+        surfaceVariant = palette.field, onSurfaceVariant = palette.muted,
+        outline = palette.border, error = Color(0xFFB06A5C)
+    ) else lightColorScheme(
+        primary = palette.accent, onPrimary = palette.onInk,
+        primaryContainer = palette.field, onPrimaryContainer = palette.ink,
+        background = palette.backdropBottom, onBackground = palette.ink,
+        surface = palette.surface, onSurface = palette.ink,
+        surfaceVariant = palette.field, onSurfaceVariant = palette.muted,
+        outline = palette.border, error = Color(0xFFB06A5C)
+    )
+    CompositionLocalProvider(LocalSafinaPalette provides palette) {
+    MaterialTheme(colorScheme = colorScheme) {
     Box(Modifier.fillMaxSize()) {
         Crossfade(targetState = screen, animationSpec = tween(420), label = "screen") { current ->
             when (current) {
-                AppScreen.Dashboard -> DashboardScreen(
-                    cards = cards,
-                    counts = counts,
-                    uploaded = uploaded,
-                    time = clockTime,
-                    onOpen = { z ->
-                        sessionCardId = z.id
-                        screen = AppScreen.Session
-                    },
-                    onNew = {
-                        editorTarget = null
-                        editorOpen = true
-                    },
-                    onEdit = { z ->
-                        editorTarget = z
-                        editorOpen = true
-                    },
-                    onDelete = { z -> deleteCard(z) },
-                    onReorder = { from, to ->
-                        if (from in cards.indices && to in cards.indices) {
-                            cards = cards.toMutableList().apply { add(to, removeAt(from)) }
-                            store.moveCard(from, to)
+                AppScreen.Dashboard -> Column(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                        when (currentTab) {
+                            AppTab.Home -> AppBackdrop(clockTime) {
+                                HomeScreen(
+                                    quranState = quranState,
+                                    recentZikr = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } },
+                                    recentCount = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } }?.let { counts[it.id] ?: it.count } ?: 0,
+                                    uploaded = uploaded,
+                                    thumbVersion = thumbVersion,
+                                    onOpenQuran = { quranExpanded = true },
+                                    onOpenCollection = { slug ->
+                                        readCollectionRequest = slug
+                                        currentTab = AppTab.Read
+                                    },
+                                    onOpenZikr = { z ->
+                                        lastUsedZikrId = z.id
+                                        store.lastUsedZikrId = z.id
+                                        sessionCardId = z.id
+                                        screen = AppScreen.Session
+                                    },
+                                    onOpenDhikr = { currentTab = AppTab.Dhikr },
+                                    onOpenSettings = { settingsOpen = true }
+                                )
+                            }
+                            AppTab.Read -> ReadHost(
+                                time = clockTime,
+                                quranState = quranState,
+                                tree = tree,
+                                treeLoading = treeLoading,
+                                developerMode = devModePref && (CloudSession.isAdmin || AdminSession.active),
+                                contentVersion = contentVersion,
+                                onRefreshTree = { refreshTree() },
+                                onOpenQuran = { quranExpanded = true },
+                                initialCollectionSlug = readCollectionRequest,
+                                onInitialHandled = { readCollectionRequest = null },
+                                onPublished = { newTree ->
+                                    tree = newTree
+                                    contentVersion++
+                                }
+                            )
+                            AppTab.Dhikr -> DhikrScreen(
+                                cards = cards,
+                                counts = counts,
+                                uploaded = uploaded,
+                                thumbVersion = thumbVersion,
+                                time = clockTime,
+                                onOpen = { z ->
+                                    lastUsedZikrId = z.id
+                                    store.lastUsedZikrId = z.id
+                                    sessionCardId = z.id
+                                    screen = AppScreen.Session
+                                },
+                                onNew = {
+                                    editorTarget = null
+                                    editorOpen = true
+                                },
+                                onEdit = { z ->
+                                    editorTarget = z
+                                    editorOpen = true
+                                },
+                                onDelete = { z -> deleteCard(z) },
+                                onOpenStudio = { screen = AppScreen.Studio },
+                                onUpload = { openUpload() },
+                                onReorder = { from, to ->
+                                    if (from in cards.indices && to in cards.indices) {
+                                        cards = cards.toMutableList().apply { add(to, removeAt(from)) }
+                                        store.moveCard(from, to)
+                                    }
+                                }
+                            )
+                            AppTab.Media -> MediaScreen(mediaWeb)
                         }
-                    },
-                    onOpenScenes = { screen = AppScreen.Studio },
-                    settings = baseSettings,
-                    thumbVersion = thumbVersion,
-                    quranOpenRequest = quranOpenRequest,
-                    onQuranRequestHandled = { quranOpenRequest = false }
-                )
+                    }
+                    SafinaBottomBar(current = currentTab, onSelect = { currentTab = it })
+                }
 
                 AppScreen.Session -> SessionScreen(
                     cards = cards,
@@ -519,6 +635,16 @@ fun ZikrApp() {
             AdminDashboardSheet(onDismiss = { adminDashboardOpen = false })
         }
 
+        if (adminLoginOpen) {
+            AdminLoginSheet(
+                onDismiss = { adminLoginOpen = false },
+                onSignedIn = {
+                    adminLoginOpen = false
+                    toast(context, "Admin signed in")
+                }
+            )
+        }
+
         if (channelSheetOpen) {
             ChannelSheet(
                 onDismiss = { channelSheetOpen = false },
@@ -532,6 +658,71 @@ fun ZikrApp() {
         if (CloudSession.signInSheetOpen) {
             SignInSheet(onDismiss = { CloudSession.signInSheetOpen = false })
         }
+
+        if (quranExpanded) {
+            QuranExpandedOverlay(
+                state = quranState,
+                onClose = { quranExpanded = false }
+            )
+        }
+
+        if (settingsOpen) {
+            SettingsScreen(
+                quranState = quranState,
+                store = store,
+                soundEnabled = soundEnabled,
+                onToggleSound = {
+                    soundEnabled = !soundEnabled
+                    store.soundEnabled = soundEnabled
+                },
+                vibrationEnabled = vibrationEnabled,
+                onToggleVibration = {
+                    vibrationEnabled = !vibrationEnabled
+                    store.vibrationEnabled = vibrationEnabled
+                },
+                darkMode = darkMode,
+                onToggleDarkMode = {
+                    darkMode = !darkMode
+                    store.darkModeOverride = darkMode
+                    com.muddassir.safina.quran.widget.QuranReminderWidgetProvider
+                        .refreshAllWidgets(context)
+                },
+                developerMode = devModePref,
+                onToggleDeveloperMode = {
+                    devModePref = !devModePref
+                    store.developerMode = devModePref
+                },
+                onSignIn = {
+                    settingsOpen = false
+                    CloudSession.signInSheetOpen = true
+                },
+                onProfile = {
+                    settingsOpen = false
+                    profileOpen = true
+                },
+                onAdminSignIn = {
+                    settingsOpen = false
+                    adminLoginOpen = true
+                },
+                onOpenAdminDashboard = {
+                    settingsOpen = false
+                    adminDashboardOpen = true
+                },
+                onOpenQuranSettings = {
+                    settingsOpen = false
+                    quranSettingsOpen = true
+                },
+                onDismiss = { settingsOpen = false }
+            )
+        }
+
+        if (quranSettingsOpen) {
+            QuranSettingsSheet(
+                state = quranState,
+                onDismiss = { quranSettingsOpen = false }
+            )
+        }
+    }
     }
     }
 }

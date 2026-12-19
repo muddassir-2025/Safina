@@ -457,7 +457,7 @@ private fun PillButton(label: String, primary: Boolean, onClick: () -> Unit) {
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ReorderableCardList(
+internal fun ReorderableCardList(
     cards: List<Zikr>,
     counts: Map<String, Int>,
     uploaded: List<HtmlSceneMeta>,

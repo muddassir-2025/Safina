@@ -3,6 +3,7 @@ import {
   integer,
   jsonb,
   pgTable,
+  primaryKey,
   text,
   timestamp,
   uniqueIndex,
@@ -104,6 +105,86 @@ export const hiddenBundledScenes = pgTable("hidden_bundled_scenes", {
   key: text("key").primaryKey(),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+/* ------------------------------------------------------------------ */
+/* Reading library: collections -> categories -> markdown documents    */
+/* ------------------------------------------------------------------ */
+
+export const contentCollections = pgTable("content_collections", {
+  id: uuid("id").primaryKey().defaultRandom(),
+  /** Stable key used by the client (e.g. "hadith", "learn_islam"). */
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  /** System collections (Hadith, Learn Islam) cannot be removed. */
+  isSystem: boolean("is_system").notNull().default(false),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const contentCategories = pgTable("content_categories", {
+  id: uuid("id").primaryKey(),
+  collectionId: uuid("collection_id")
+    .notNull()
+    .references(() => contentCollections.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  description: text("description").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const contentDocuments = pgTable("content_documents", {
+  id: uuid("id").primaryKey(),
+  collectionId: uuid("collection_id")
+    .notNull()
+    .references(() => contentCollections.id, { onDelete: "cascade" }),
+  categoryId: uuid("category_id")
+    .notNull()
+    .references(() => contentCategories.id, { onDelete: "cascade" }),
+  title: text("title").notNull(),
+  /** Markdown source. */
+  content: text("content").notNull(),
+  excerpt: text("excerpt").notNull().default(""),
+  sortOrder: integer("sort_order").notNull().default(0),
+  version: integer("version").notNull().default(1),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/** Single-row published version counter for the content tree. */
+export const contentMeta = pgTable("content_meta", {
+  id: text("id").primaryKey(),
+  version: integer("version").notNull().default(1),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/**
+ * One pending draft of the whole content tree. Admin edits stay here until
+ * published; publish validates and applies it in one transaction.
+ */
+export const contentDrafts = pgTable("content_drafts", {
+  id: text("id").primaryKey(),
+  baseVersion: integer("base_version").notNull(),
+  revision: integer("revision").notNull().default(1),
+  snapshot: jsonb("snapshot").notNull(),
+  updatedBy: text("updated_by"),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const contentBookmarks = pgTable(
+  "content_bookmarks",
+  {
+    userId: text("user_id").notNull(),
+    documentId: uuid("document_id")
+      .notNull()
+      .references(() => contentDocuments.id, { onDelete: "cascade" }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    pk: primaryKey({ columns: [t.userId, t.documentId] }),
+  })
+);
 
 export const auditLog = pgTable("audit_log", {
   id: uuid("id").primaryKey().defaultRandom(),

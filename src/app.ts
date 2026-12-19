@@ -26,6 +26,7 @@ import {
   type SceneUser,
 } from "./auth.js";
 import { storage } from "./storage.js";
+import { ContentError, registerContentRoutes } from "./content.js";
 import { rateLimit, userKey } from "./rate.js";
 import {
   channelError,
@@ -159,6 +160,12 @@ app.use("*", cors({ origin: "*", allowHeaders: ["Authorization", "Content-Type",
 app.onError((err, c) => {
   if (err instanceof HttpError) {
     return c.json({ error: err.message, code: err.code }, err.status as never);
+  }
+  if (err instanceof ContentError) {
+    return c.json(
+      { error: err.message, code: err.code, ...(err.extra ?? {}) },
+      err.status as never
+    );
   }
   console.error("[api] unhandled", err instanceof Error ? err.message : err);
   return c.json({ error: "Something went wrong", code: "INTERNAL" }, 500);
@@ -1130,6 +1137,9 @@ app.get("/admin/audit-log", async (c) => {
     .limit(100);
   return c.json({ items: rows });
 });
+
+/* ---------------- reading library content (public + admin draft/publish) ---------------- */
+registerContentRoutes(app);
 
 export const limits = { maxTitleLength: MAX_TITLE_LENGTH, maxHtmlBytes: 1024 * 1024 };
 export default app;

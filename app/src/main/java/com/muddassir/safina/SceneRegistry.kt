@@ -534,6 +534,22 @@ class ZikrStore(private val context: Context) {
             editor.apply()
         }
 
+    /** The most recently opened dhikr card (shown on Home). */
+    var lastUsedZikrId: String?
+        get() = prefs.getString("last_used_zikr", null)
+        set(value) {
+            if (value == null) prefs.edit().remove("last_used_zikr").apply()
+            else prefs.edit().putString("last_used_zikr", value).apply()
+        }
+
+    /**
+     * UI-only Developer Mode toggle. Never used for authorization: every admin
+     * request is independently checked by the server.
+     */
+    var developerMode: Boolean
+        get() = prefs.getBoolean("developer_mode", false)
+        set(value) { prefs.edit().putBoolean("developer_mode", value).apply() }
+
     private fun saveCustomScenes(list: List<HtmlSceneMeta>) {
         val arr = JSONArray()
         list.forEach { m ->
