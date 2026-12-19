@@ -265,17 +265,28 @@ class AdminContentState(
                 val publishedSafe = ensureFoundational(ws.published)!!
                 published = publishedSafe
                 val d = ws.draft
-                if (d != null) {
-                    working = normalizeSnapshot(ensureFoundational(d.snapshot)!!)
-                    baseVersion = d.baseVersion
-                    revision = d.revision
-                    dirty = false
-                    message = "Draft loaded"
+                val local = repo.loadLocalAdminDraft()
+                val localMatches = local != null && local.baseVersion == ws.version && local.revision == d?.revision
+                if (local != null && localMatches) {
+                    working = normalizeSnapshot(ensureFoundational(local.snapshot)!!)
+                    baseVersion = local.baseVersion
+                    revision = d?.revision
+                    dirty = true
+                    message = "Unsaved changes restored"
                 } else {
-                    working = normalizeSnapshot(publishedSafe)
-                    baseVersion = ws.version
-                    revision = null
-                    dirty = false
+                    if (local != null) repo.clearLocalAdminDraft()
+                    if (d != null) {
+                        working = normalizeSnapshot(ensureFoundational(d.snapshot)!!)
+                        baseVersion = d.baseVersion
+                        revision = d.revision
+                        dirty = false
+                        message = "Draft loaded"
+                    } else {
+                        working = normalizeSnapshot(publishedSafe)
+                        baseVersion = ws.version
+                        revision = null
+                        dirty = false
+                    }
                 }
             } catch (e: Exception) {
                 error = e.message ?: "Couldn't load admin workspace"
@@ -296,6 +307,7 @@ class AdminContentState(
                 revision = d.revision
                 baseVersion = d.baseVersion
                 dirty = false
+                repo.clearLocalAdminDraft()
                 message = "Draft saved"
             } catch (e: Exception) {
                 error = e.message ?: "Couldn't save draft — your changes are kept locally"
@@ -317,6 +329,7 @@ class AdminContentState(
                 baseVersion = tree.version
                 revision = null
                 dirty = false
+                repo.clearLocalAdminDraft()
                 message = "Published"
                 onPublished(tree)
             } catch (e: Exception) {
@@ -333,6 +346,7 @@ class AdminContentState(
             busy = true
             error = null
             try {
+                repo.clearLocalAdminDraft()
                 runCatching { repo.adminDiscardDraft() }
                 dirty = false
                 revision = null
@@ -346,10 +360,12 @@ class AdminContentState(
 
     private fun mutate(block: (DraftSnapshot) -> DraftSnapshot) {
         val current = working ?: return
-        working = normalizeSnapshot(block(current))
+        val next = normalizeSnapshot(block(current))
+        working = next
         dirty = true
         message = null
         error = null
+        repo.saveLocalAdminDraft(baseVersion, revision, next)
     }
 
     fun addCollection(title: String, description: String) {
@@ -547,7 +563,6 @@ fun ReadHost(
     tree: ContentTree?,
     treeLoading: Boolean,
     developerMode: Boolean,
-    contentVersion: Int,
     onRefreshTree: () -> Unit,
     onOpenQuran: () -> Unit,
     initialCollectionSlug: String?,
@@ -563,7 +578,8 @@ fun ReadHost(
     var pendingUploadTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var moveTarget by remember { mutableStateOf<Pair<Set<String>, String>?>(null) } // docIds + from collection
 
-    LaunchedEffect(developerMode, contentVersion) {
+    val adminAuthToken = AdminSession.authToken
+    LaunchedEffect(developerMode, adminAuthToken, token) {
         if (developerMode) admin.load() else admin.reset()
     }
 

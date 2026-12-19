@@ -127,6 +127,40 @@ fun ZikrApp() {
     var tree by remember { mutableStateOf(contentRepo.cachedTree()) }
     var treeLoading by remember { mutableStateOf(false) }
     var contentVersion by remember { mutableIntStateOf(0) }
+    var hadithWidget by remember { mutableStateOf<HomeWidget?>(null) }
+    var learnWidget by remember { mutableStateOf<HomeWidget?>(null) }
+
+    fun widgetFromTree(slug: String): HomeWidget? {
+        val collection = tree?.collections?.firstOrNull { it.slug == slug } ?: return null
+        val docs = collection.categories.flatMap { category ->
+            category.documents.map { doc -> category.title to doc }
+        }
+        val (categoryTitle, doc) = docs.randomOrNull() ?: return null
+        val text = doc.excerpt.ifBlank { doc.title }
+        return HomeWidget(text = text, source = categoryTitle.ifBlank { collection.title })
+    }
+
+    fun refreshHomeWidgets() {
+        scope.launch {
+            val hadithDoc = withContext(Dispatchers.IO) { contentRepo.randomContent("hadith") }
+            val learnDoc = withContext(Dispatchers.IO) { contentRepo.randomContent("learn_islam") }
+            hadithWidget = hadithDoc?.let { doc ->
+                HomeWidget(
+                    text = doc.excerpt.ifBlank { markdownToPlainText(doc.content).take(180) },
+                    source = doc.categoryTitle.ifBlank { doc.title }
+                )
+            } ?: widgetFromTree("hadith")
+            learnWidget = learnDoc?.let { doc ->
+                HomeWidget(
+                    text = doc.excerpt.ifBlank { markdownToPlainText(doc.content).take(180) },
+                    source = doc.categoryTitle.ifBlank { doc.title }
+                )
+            } ?: widgetFromTree("learn_islam") ?: HomeWidget(
+                text = "Foundations, practice and understanding of Islam.",
+                source = "Learn Islam"
+            )
+        }
+    }
 
     fun refreshTree() {
         scope.launch {
@@ -135,6 +169,7 @@ fun ZikrApp() {
                 val loaded = withContext(Dispatchers.IO) { contentRepo.fetchTree(CloudSession.token) }
                 tree = loaded
                 contentVersion++
+                if (hadithWidget == null || learnWidget == null) refreshHomeWidgets()
             } catch (_: Exception) {
                 // Keep the cached tree when offline.
             } finally {
@@ -143,6 +178,7 @@ fun ZikrApp() {
         }
     }
     LaunchedEffect(CloudSession.token) { refreshTree() }
+    LaunchedEffect(Unit) { refreshHomeWidgets() }
     LaunchedEffect(currentTab) {
         if (currentTab == AppTab.Read) refreshTree()
         if (currentTab == AppTab.Media) mediaWeb.onMediaShown()
@@ -400,6 +436,8 @@ fun ZikrApp() {
                             AppTab.Home -> AppBackdrop(clockTime) {
                                 HomeScreen(
                                     quranState = quranState,
+                                    hadithWidget = hadithWidget,
+                                    learnWidget = learnWidget,
                                     recentZikr = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } },
                                     recentCount = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } }?.let { counts[it.id] ?: it.count } ?: 0,
                                     uploaded = uploaded,
@@ -425,7 +463,6 @@ fun ZikrApp() {
                                 tree = tree,
                                 treeLoading = treeLoading,
                                 developerMode = devModePref && (CloudSession.isAdmin || AdminSession.active),
-                                contentVersion = contentVersion,
                                 onRefreshTree = { refreshTree() },
                                 onOpenQuran = { quranExpanded = true },
                                 initialCollectionSlug = readCollectionRequest,
@@ -433,6 +470,7 @@ fun ZikrApp() {
                                 onPublished = { newTree ->
                                     tree = newTree
                                     contentVersion++
+                                    refreshHomeWidgets()
                                 }
                             )
                             AppTab.Dhikr -> DhikrScreen(

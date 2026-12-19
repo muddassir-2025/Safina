@@ -114,6 +114,12 @@ data class AdminWorkspace(
     val draft: AdminDraft?
 )
 
+data class LocalAdminDraft(
+    val baseVersion: Int,
+    val revision: Int?,
+    val snapshot: DraftSnapshot
+)
+
 /* ---------------- JSON helpers ---------------- */
 
 internal fun JSONObject.str(key: String, fallback: String = ""): String {
@@ -429,6 +435,32 @@ class ContentRepository(private val context: Context) {
         set(value) { prefs.edit().putFloat("reader_scroll_speed", value.coerceIn(0.3f, 3f)).apply() }
 
     /* ---------------- admin workspace ---------------- */
+
+    fun saveLocalAdminDraft(baseVersion: Int, revision: Int?, snapshot: DraftSnapshot) {
+        runCatching {
+            val obj = JSONObject()
+                .put("baseVersion", baseVersion)
+                .put("revision", revision ?: JSONObject.NULL)
+                .put("snapshot", draftSnapshotJson(snapshot))
+            prefs.edit().putString("admin_pending_draft", obj.toString()).apply()
+        }
+    }
+
+    fun loadLocalAdminDraft(): LocalAdminDraft? {
+        val raw = prefs.getString("admin_pending_draft", null) ?: return null
+        return runCatching {
+            val o = JSONObject(raw)
+            LocalAdminDraft(
+                baseVersion = o.int("baseVersion", 1),
+                revision = if (o.isNull("revision")) null else o.int("revision", 1),
+                snapshot = parseDraftSnapshot(o.getJSONObject("snapshot"))
+            )
+        }.getOrNull()
+    }
+
+    fun clearLocalAdminDraft() {
+        prefs.edit().remove("admin_pending_draft").apply()
+    }
 
     private fun adminToken(): String =
         AdminSession.authToken ?: throw ApiException(401, "Administrator sign-in required")

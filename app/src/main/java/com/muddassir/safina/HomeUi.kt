@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -100,37 +101,68 @@ fun SafinaBottomBar(current: AppTab, onSelect: (AppTab) -> Unit) {
     }
 }
 
-/** Rectangular, widget-sized destination card matching the Home Dhikr card shape. */
+data class HomeWidget(val text: String, val source: String)
+
+/** Rectangular, widget-sized destination card with a random content widget beneath its title. */
 @Composable
-private fun HomeDestination(title: String, onClick: () -> Unit) {
+private fun HomeDestination(title: String, widget: HomeWidget?, onClick: () -> Unit) {
+    val palette = LocalSafinaPalette.current
     Box(
         Modifier
             .fillMaxWidth()
-            .height(112.dp)
+            .heightIn(min = 112.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(SafinaSurface)
             .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp),
+            .padding(horizontal = 24.dp, vertical = 18.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        Text(
-            title,
-            fontSize = 30.sp,
-            lineHeight = 36.sp,
-            color = SafinaInk,
-            fontFamily = FontFamily.Serif,
-            fontWeight = FontWeight.Bold,
-            letterSpacing = (-0.3).sp,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
+        Column(Modifier.fillMaxWidth()) {
+            Text(
+                title,
+                fontSize = 30.sp,
+                lineHeight = 36.sp,
+                color = SafinaInk,
+                fontFamily = FontFamily.Serif,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = (-0.3).sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (widget != null && widget.text.isNotBlank()) {
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    widget.text,
+                    fontSize = 14.sp,
+                    lineHeight = 20.sp,
+                    color = palette.muted,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (widget.source.isNotBlank()) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        widget.source,
+                        fontSize = 10.sp,
+                        lineHeight = 13.sp,
+                        color = palette.accent,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
     }
 }
 
 @Composable
 fun HomeScreen(
     quranState: QuranHubState,
+    hadithWidget: HomeWidget?,
+    learnWidget: HomeWidget?,
     recentZikr: Zikr?,
     recentCount: Int,
     uploaded: List<HtmlSceneMeta>,
@@ -185,6 +217,12 @@ fun HomeScreen(
                 }
             }
         }
+        val quranWidget = quranState.verse?.let { verse ->
+            HomeWidget(
+                text = verse.text,
+                source = "${verse.surahName} ${verse.surahNumber}:${verse.ayahNumber}"
+            )
+        }
         Column(
             Modifier
                 .fillMaxWidth()
@@ -192,11 +230,11 @@ fun HomeScreen(
                 .padding(bottom = 28.dp)
         ) {
             Spacer(Modifier.height(12.dp))
-            HomeDestination("Quran") { onOpenQuran() }
+            HomeDestination("Quran", quranWidget) { onOpenQuran() }
             Spacer(Modifier.height(16.dp))
-            HomeDestination("Hadith") { onOpenCollection("hadith") }
+            HomeDestination("Hadith", hadithWidget) { onOpenCollection("hadith") }
             Spacer(Modifier.height(16.dp))
-            HomeDestination("Learn Islam") { onOpenCollection("learn_islam") }
+            HomeDestination("Learn Islam", learnWidget) { onOpenCollection("learn_islam") }
 
             Spacer(Modifier.height(32.dp))
             Text(

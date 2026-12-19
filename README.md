@@ -117,17 +117,35 @@ The same `src/app.ts` runs on a Render free web service:
   `scripts/e2e.sh` using a real Neon Auth session.
 - `/auth/me` never creates a profile row; a row appears when the user claims a
   channel name (required before publishing).
-- **Media tab restrictions are enforced by an allowlist, not by YouTube.** The
-  Android WebView only navigates to the Subscriptions feed, individual videos,
-  account pages and Google sign-in; Shorts links are rewritten to normal watch
-  pages so the vertical Shorts feed cannot be opened. Recommendation shelves and
-  comments are hidden by injected CSS/JS, which is best-effort — YouTube controls
-  its own pages and can change their layout, and its player may still surface
-  content outside Safina's control. Using YouTube inside a WebView is also subject
-  to YouTube's terms and policies.
-- **Reading content is dynamic.** Hadith and Learn Islam collections live in the
-  backend content tables and are managed through the server-enforced admin API
+- **Media tab restrictions are enforced by a navigation allowlist, not by YouTube.**
+  Media opens the actual YouTube mobile site directly in a full-screen WebView at
+  `/feed/subscriptions` (there is no custom Safina Media header or wrapper). The
+  WebView only permits the Subscriptions feed, individual `/watch` videos, account
+  pages and Google sign-in hosts; Shorts links are rewritten to normal watch pages
+  so the vertical Shorts feed cannot be opened, and SPA history changes are
+  re-checked against the allowlist. Recommendation shelves, comments, end screens,
+  the YouTube bottom nav and search are hidden with injected CSS/JS on a
+  best-effort basis — YouTube controls its own pages and may change them, so the
+  restriction must not be treated as guaranteed. Cookies and third-party cookies
+  are enabled and the WebView instance is kept across tab switches to preserve the
+  signed-in session. **Google may reject sign-in inside an embedded Android WebView
+  ("This browser or app may not be secure")**; that is a Google/WebView platform
+  limitation, not a fake login path, and should be verified on a real device with a
+  Google account. Using YouTube inside a WebView is also subject to YouTube's terms
+  and policies.
+- **Reading content is dynamic.** Quran is built in, while Hadith and Learn Islam
+  are foundational collections always shown in Read even if the server tree has not
+  loaded yet; custom collections are managed through the server-enforced admin API
   (draft → atomic publish, optimistic version/revision conflict checks). Markdown
   rendering on Android supports headings, paragraphs, emphasis, lists, quotes,
   code blocks, links and dividers; more advanced Markdown extensions are shown as
   plain text.
+- **Home excerpt widgets.** The Quran Home card shows the current random Quran
+  verse; the Hadith and Learn Islam cards show a random published document excerpt
+  (`/content/random?collection=…`) with its category label, falling back to a
+  cached-tree excerpt when offline. Learn Islam shows a short placeholder until it
+  has published documents.
+- **Bundled Hadith chapters.** The six Markdown chapters in `content/hadith/` can
+  be imported or refreshed in the published Hadith collection with
+  `node --env-file=.env.local --import tsx scripts/import-hadith.ts` (idempotent;
+  each chapter becomes a category with one document).
