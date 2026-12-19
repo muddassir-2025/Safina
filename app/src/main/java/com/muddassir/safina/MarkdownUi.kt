@@ -492,10 +492,10 @@ fun MarkdownReaderScreen(
     }
     BackHandler { onBack() }
 
-    val blocks = remember(doc?.content) { parseMarkdown(doc?.content ?: "") }
-    val matchingBlocks = remember(blocks, query) {
+    val rows = remember(doc?.content) { buildReaderRows(doc?.content ?: "") }
+    val matchingRows = remember(rows, query) {
         if (query.isBlank()) emptyList()
-        else blocks.indices.filter { i -> blockPlainText(blocks[i]).contains(query.trim(), ignoreCase = true) }
+        else rows.indices.filter { i -> readerRowPlainText(rows[i]).contains(query.trim(), ignoreCase = true) }
     }
     var matchCursor by remember { mutableIntStateOf(0) }
 
@@ -582,14 +582,14 @@ fun MarkdownReaderScreen(
                 }
                 if (query.isNotBlank()) {
                     Text(
-                        "${if (matchingBlocks.isEmpty()) 0 else matchCursor + 1}/${matchingBlocks.size}",
+                        "${if (matchingRows.isEmpty()) 0 else matchCursor + 1}/${matchingRows.size}",
                         fontSize = 11.sp,
                         color = SafinaMuted
                     )
                     TextButton(onClick = {
-                        if (matchingBlocks.isNotEmpty()) {
-                            matchCursor = (matchCursor + 1) % matchingBlocks.size
-                            scope.launch { listState.animateScrollToItem(matchingBlocks[matchCursor]) }
+                        if (matchingRows.isNotEmpty()) {
+                            matchCursor = (matchCursor + 1) % matchingRows.size
+                            scope.launch { listState.animateScrollToItem(matchingRows[matchCursor] + 1) }
                         }
                     }) { Text("Next", fontSize = 12.sp) }
                 }
@@ -747,15 +747,167 @@ fun MarkdownReaderScreen(
                             Box(Modifier.fillMaxWidth().height(1.dp).background(SafinaBorder))
                         }
                     }
-                    itemsIndexed(blocks) { _, block ->
-                        Box(Modifier.padding(horizontal = 24.dp)) {
-                            MarkdownBlockView(block, query, fontSize)
+                    itemsIndexed(rows) { _, row ->
+                        when (row) {
+                            is ReaderRow.Block -> Box(Modifier.padding(horizontal = 24.dp)) {
+                                MarkdownBlockView(row.block, query, fontSize)
+                            }
+                            is ReaderRow.Hadith -> HadithReaderRow(
+                                docId = docId,
+                                row = row,
+                                query = query,
+                                fontSize = fontSize,
+                                repo = repo
+                            )
                         }
                     }
                     item { Spacer(Modifier.height(60.dp)) }
                 }
             }
         }
+    }
+}
+
+private sealed interface ReaderRow {
+    data class Block(val block: MdBlock) : ReaderRow
+    data class Hadith(
+        val number: Int,
+        val blocks: List<MdBlock>,
+        val plainText: String
+    ) : ReaderRow
+}
+
+private val HADITH_HEADING_RE = Regex("^#####\\s+Hadith\\s+(\\d+)\\s*$")
+private val READER_SECTION_HEADING_RE = Regex("^#{1,5}\\s+.*$")
+
+private fun buildReaderRows(markdown: String): List<ReaderRow> {
+    if (markdown.lineSequence().none { HADITH_HEADING_RE.matches(it.trim()) }) {
+        return parseMarkdown(markdown).map { ReaderRow.Block(it) }
+    }
+    val rows = mutableListOf<ReaderRow>()
+    val prose = StringBuilder()
+    var currentNumber: Int? = null
+    val currentBody = StringBuilder()
+
+    fun flushProse() {
+        if (prose.isNotBlank()) {
+            parseMarkdown(prose.toString()).forEach { rows.add(ReaderRow.Block(it)) }
+            prose.clear()
+        }
+    }
+    fun flushHadith() {
+        val number = currentNumber ?: return
+        val body = currentBody.toString().trim()
+        if (body.isNotBlank()) {
+            rows.add(
+                ReaderRow.Hadith(
+                    number = number,
+                    blocks = parseMarkdown(body),
+                    plainText = markdownToPlainText(body).trim()
+                )
+            )
+        }
+        currentNumber = null
+        currentBody.clear()
+    }
+
+    for (raw in markdown.replace("\r\n", "\n").split('\n')) {
+        val trimmed = raw.trim()
+        val match = HADITH_HEADING_RE.matchEntire(trimmed)
+        if (match != null) {
+            if (currentNumber != null) flushHadith() else flushProse()
+            currentNumber = match.groupValues[1].toIntOrNull()
+            currentBody.clear()
+        } else if (currentNumber != null && READER_SECTION_HEADING_RE.matches(trimmed)) {
+            flushHadith()
+            prose.appendLine(raw)
+        } else if (currentNumber != null) {
+            currentBody.appendLine(raw)
+        } else {
+            prose.appendLine(raw)
+        }
+    }
+    if (currentNumber != null) flushHadith() else flushProse()
+    return rows
+}
+
+private fun readerRowPlainText(row: ReaderRow): String = when (row) {
+    is ReaderRow.Block -> blockPlainText(row.block)
+    is ReaderRow.Hadith -> "Hadith ${row.number} ${row.plainText}"
+}
+
+@Composable
+private fun HadithReaderRow(
+    docId: String,
+    row: ReaderRow.Hadith,
+    query: String,
+    fontSize: Float,
+    repo: ContentRepository
+) {
+    val context = LocalContext.current
+    val clipboard = LocalClipboardManager.current
+    var bookmarked by remember(docId, row.number) {
+        mutableStateOf(repo.isHadithBookmarked(docId, row.number))
+    }
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 24.dp, vertical = 10.dp)
+    ) {
+        Text(
+            "HADITH ${row.number}",
+            fontSize = 11.sp,
+            color = SafinaAccent,
+            fontWeight = FontWeight.SemiBold,
+            letterSpacing = 1.2.sp
+        )
+        Spacer(Modifier.height(4.dp))
+        row.blocks.forEach { block -> MarkdownBlockView(block, query, fontSize) }
+        Row(
+            Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            TextButton(onClick = {
+                clipboard.setText(AnnotatedString("Hadith ${row.number}\n\n${row.plainText}"))
+                toast(context, "Hadith copied")
+            }) {
+                Icon(
+                    Icons.Filled.ContentCopy,
+                    contentDescription = null,
+                    tint = SafinaInk,
+                    modifier = Modifier.size(17.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text("Copy", fontSize = 13.sp, color = SafinaInk)
+            }
+            TextButton(onClick = {
+                val next = !bookmarked
+                repo.setHadithBookmarked(docId, row.number, next)
+                bookmarked = next
+                toast(context, if (next) "Hadith bookmarked" else "Bookmark removed")
+            }) {
+                Icon(
+                    if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                    contentDescription = null,
+                    tint = if (bookmarked) SafinaAccent else SafinaInk,
+                    modifier = Modifier.size(18.dp)
+                )
+                Spacer(Modifier.width(6.dp))
+                Text(
+                    if (bookmarked) "Bookmarked" else "Bookmark",
+                    fontSize = 13.sp,
+                    color = if (bookmarked) SafinaAccent else SafinaInk
+                )
+            }
+        }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .padding(top = 4.dp)
+                .height(1.dp)
+                .background(SafinaBorder)
+        )
     }
 }
 

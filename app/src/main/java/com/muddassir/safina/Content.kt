@@ -295,7 +295,7 @@ class ContentRepository(private val context: Context) {
     }
 
     suspend fun fetchTree(token: String?): ContentTree = withContext(Dispatchers.IO) {
-        try {
+        val base = try {
             val root = Api.requestJson("GET", "/content/collections", token = token)
                 ?: throw ApiException(0, "Empty response")
             val tree = parseContentTree(root)
@@ -305,11 +305,38 @@ class ContentRepository(private val context: Context) {
             if (e.status == 304) {
                 cachedTree() ?: ContentTree(1, emptyList())
             } else {
-                cachedTree() ?: throw e
+                cachedTree() ?: ContentTree(1, emptyList())
             }
         } catch (e: Exception) {
-            cachedTree() ?: throw e
+            cachedTree() ?: ContentTree(1, emptyList())
         }
+        withBundledHadith(base)
+    }
+
+    /** Adds the bundled Hadith chapters when the server has no published Hadith docs yet. */
+    private fun withBundledHadith(tree: ContentTree): ContentTree {
+        val hadith = tree.collections.firstOrNull { it.slug == BundledHadith.COLLECTION_SLUG }
+        if (hadith?.categories?.any { it.documents.isNotEmpty() } == true) return tree
+        val categories = BundledHadith.categories(context)
+        val merged = if (hadith != null) {
+            hadith.copy(categories = categories)
+        } else {
+            ContentCollection(
+                id = BundledHadith.COLLECTION_ID,
+                slug = BundledHadith.COLLECTION_SLUG,
+                title = BundledHadith.COLLECTION_TITLE,
+                description = BundledHadith.COLLECTION_DESCRIPTION,
+                sortOrder = 1,
+                isSystem = true,
+                categories = categories
+            )
+        }
+        val updated = if (hadith != null) {
+            tree.collections.map { if (it.slug == BundledHadith.COLLECTION_SLUG) merged else it }
+        } else {
+            (tree.collections + merged).sortedBy { it.sortOrder }
+        }
+        return tree.copy(collections = updated)
     }
 
     private fun docFile(id: String) = File(docsDir, "$id.json")
@@ -321,6 +348,9 @@ class ContentRepository(private val context: Context) {
 
     suspend fun fetchDocument(id: String, token: String?, force: Boolean = false): ContentDocument =
         withContext(Dispatchers.IO) {
+            BundledHadith.doc(context, id)?.let { doc ->
+                return@withContext doc.toContentDocument()
+            }
             if (!force) {
                 cachedDocument(id)?.let { if (it.content.isNotEmpty()) return@withContext it }
             }
@@ -346,6 +376,21 @@ class ContentRepository(private val context: Context) {
                 cachedDocument(id) ?: throw e
             }
         }
+
+    /* ---------------- per-Hadith bookmarks (local) ---------------- */
+
+    private fun hadithBookmarkKey(docId: String, number: Int): String = "$docId#hadith-$number"
+
+    fun isHadithBookmarked(docId: String, number: Int): Boolean =
+        hadithBookmarkKey(docId, number) in
+            (prefs.getStringSet("hadith_bookmark_keys", emptySet()) ?: emptySet())
+
+    fun setHadithBookmarked(docId: String, number: Int, bookmarked: Boolean) {
+        val ids = (prefs.getStringSet("hadith_bookmark_keys", emptySet()) ?: emptySet()).toMutableSet()
+        val key = hadithBookmarkKey(docId, number)
+        if (bookmarked) ids.add(key) else ids.remove(key)
+        prefs.edit().putStringSet("hadith_bookmark_keys", ids).apply()
+    }
 
     /* ---------------- bookmarks (local-first, synced when signed in) ---------------- */
 
@@ -420,7 +465,9 @@ class ContentRepository(private val context: Context) {
                 ?: return@withContext null
             parseContentDocument(root.getJSONObject("document"))
         } catch (_: Exception) {
-            null
+            if (collectionSlug == BundledHadith.COLLECTION_SLUG) {
+                BundledHadith.random(context)?.toContentDocument()
+            } else null
         }
     }
 

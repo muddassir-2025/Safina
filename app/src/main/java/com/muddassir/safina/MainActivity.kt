@@ -46,7 +46,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.muddassir.safina.hadith.HadithWorkScheduler
 import com.muddassir.safina.quran.ui.QuranExpandedOverlay
+import com.muddassir.safina.quran.ui.QuranSearchScreen
 import com.muddassir.safina.quran.ui.QuranSettingsSheet
+import com.muddassir.safina.quran.ui.QuranSheetTab
 import com.muddassir.safina.quran.ui.rememberQuranHubState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -116,6 +118,7 @@ fun ZikrApp() {
     var currentTab by remember { mutableStateOf(AppTab.Home) }
     var settingsOpen by remember { mutableStateOf(false) }
     var quranExpanded by remember { mutableStateOf(false) }
+    var quranBrowseOpen by remember { mutableStateOf(false) }
     var quranSettingsOpen by remember { mutableStateOf(false) }
     var readCollectionRequest by remember { mutableStateOf<String?>(null) }
     var devModePref by remember { mutableStateOf(store.developerMode) }
@@ -147,17 +150,17 @@ fun ZikrApp() {
         scope.launch {
             val hadithDoc = withContext(Dispatchers.IO) { contentRepo.randomContent("hadith") }
             val learnDoc = withContext(Dispatchers.IO) { contentRepo.randomContent("learn_islam") }
+            val hadithText = hadithDoc?.let { doc ->
+                withContext(Dispatchers.Default) { homeWidgetExcerpt(doc.content, doc.excerpt) }
+            }
+            val learnText = learnDoc?.let { doc ->
+                withContext(Dispatchers.Default) { homeWidgetExcerpt(doc.content, doc.excerpt) }
+            }
             hadithWidget = hadithDoc?.let { doc ->
-                HomeWidget(
-                    text = doc.excerpt.ifBlank { markdownToPlainText(doc.content).take(180) },
-                    source = doc.title.ifBlank { doc.categoryTitle }
-                )
+                HomeWidget(text = hadithText ?: doc.excerpt, source = doc.title)
             } ?: widgetFromTree("hadith")
             learnWidget = learnDoc?.let { doc ->
-                HomeWidget(
-                    text = doc.excerpt.ifBlank { markdownToPlainText(doc.content).take(180) },
-                    source = doc.title.ifBlank { doc.categoryTitle }
-                )
+                HomeWidget(text = learnText ?: doc.excerpt, source = doc.title)
             } ?: widgetFromTree("learn_islam") ?: HomeWidget(
                 text = "Foundations, practice and understanding of Islam.",
                 source = "Learn Islam"
@@ -467,7 +470,11 @@ fun ZikrApp() {
                                 treeLoading = treeLoading,
                                 developerMode = devModePref && (CloudSession.isAdmin || AdminSession.active),
                                 onRefreshTree = { refreshTree() },
-                                onOpenQuran = { quranExpanded = true },
+                                onOpenQuran = {
+                                    quranState.quranSheetTab = QuranSheetTab.SURAH
+                                    quranState.closeSurah()
+                                    quranBrowseOpen = true
+                                },
                                 initialCollectionSlug = readCollectionRequest,
                                 onInitialHandled = { readCollectionRequest = null },
                                 onPublished = { newTree ->
@@ -704,6 +711,13 @@ fun ZikrApp() {
             QuranExpandedOverlay(
                 state = quranState,
                 onClose = { quranExpanded = false }
+            )
+        }
+
+        if (quranBrowseOpen) {
+            QuranSearchScreen(
+                state = quranState,
+                onDismiss = { quranBrowseOpen = false }
             )
         }
 

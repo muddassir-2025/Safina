@@ -120,12 +120,10 @@ private fun HomeDestination(title: String, widget: HomeWidget?, onClick: () -> U
         Column(Modifier.fillMaxWidth()) {
             Text(
                 title,
-                fontSize = 30.sp,
-                lineHeight = 36.sp,
-                color = SafinaInk,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.3).sp,
+                fontSize = 14.sp,
+                lineHeight = 18.sp,
+                color = palette.muted,
+                fontWeight = FontWeight.Medium,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
@@ -133,25 +131,13 @@ private fun HomeDestination(title: String, widget: HomeWidget?, onClick: () -> U
                 Spacer(Modifier.height(8.dp))
                 Text(
                     widget.text,
-                    fontSize = 14.sp,
-                    lineHeight = 20.sp,
-                    color = palette.muted,
-                    maxLines = 2,
+                    fontSize = 16.sp,
+                    lineHeight = 22.sp,
+                    color = SafinaInk,
+                    fontFamily = FontFamily.Serif,
+                    maxLines = 4,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (widget.source.isNotBlank()) {
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        widget.source,
-                        fontSize = 10.sp,
-                        lineHeight = 13.sp,
-                        color = palette.accent,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
         }
     }

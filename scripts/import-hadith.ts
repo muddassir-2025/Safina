@@ -1,7 +1,8 @@
 /**
- * Imports the bundled Hadith chapter markdown files into the published
- * "hadith" collection as six document subcards in a single "Hadith" category.
- * Idempotent: rerunning updates matching document titles and preserves ids.
+ * Imports the bundled Hadith chapter markdown files into the published "hadith"
+ * collection. Each chapter becomes its own category with the chapter Markdown
+ * as its document. Idempotent: rerunning preserves the fixed category/doc ids
+ * shared with the Android offline fallback (BundledHadith.kt).
  *
  * Run: node --env-file=.env.local --import tsx scripts/import-hadith.ts
  */
@@ -12,13 +13,37 @@ import app from "../src/app";
 import { signAdminToken } from "../src/auth";
 import type { ContentSnapshot } from "../src/content";
 
-const CHAPTER_TITLES: Record<string, string> = {
-  "01-introduction-iman.md": "Introduction – Iman",
-  "02-salat-prayers.md": "Salat – Prayers",
-  "03-ilm-and-dhikr.md": "Ilm and Dhikr",
-  "04-ikram-ul-muslim.md": "Ikram-ul-Muslim",
-  "05-sincerity-of-intention.md": "Sincerity of Intention",
-  "06-dawat-and-tabligh.md": "Dawat and Tabligh",
+const CHAPTERS: Record<string, { categoryId: string; docId: string; title: string }> = {
+  "01-introduction-iman.md": {
+    categoryId: "11111111-1111-4111-8111-111111111201",
+    docId: "11111111-1111-4111-8111-111111111101",
+    title: "Introduction – Iman",
+  },
+  "02-salat-prayers.md": {
+    categoryId: "11111111-1111-4111-8111-111111111202",
+    docId: "11111111-1111-4111-8111-111111111102",
+    title: "Salat – Prayers",
+  },
+  "03-ilm-and-dhikr.md": {
+    categoryId: "11111111-1111-4111-8111-111111111203",
+    docId: "11111111-1111-4111-8111-111111111103",
+    title: "Ilm and Dhikr",
+  },
+  "04-ikram-ul-muslim.md": {
+    categoryId: "11111111-1111-4111-8111-111111111204",
+    docId: "11111111-1111-4111-8111-111111111104",
+    title: "Ikram-ul-Muslim",
+  },
+  "05-sincerity-of-intention.md": {
+    categoryId: "11111111-1111-4111-8111-111111111205",
+    docId: "11111111-1111-4111-8111-111111111105",
+    title: "Sincerity of Intention",
+  },
+  "06-dawat-and-tabligh.md": {
+    categoryId: "11111111-1111-4111-8111-111111111206",
+    docId: "11111111-1111-4111-8111-111111111106",
+    title: "Dawat and Tabligh",
+  },
 };
 
 async function call(path: string, init: RequestInit = {}) {
@@ -64,57 +89,33 @@ async function main() {
   const hadith = snapshot.collections.find((c) => c.slug === "hadith");
   if (!hadith) throw new Error("Published hadith collection is missing");
 
-  const legacyTitles = new Set(
-    Object.values(CHAPTER_TITLES).map((title) => title.toLowerCase())
-  );
-  const chapterTitles = new Set(
-    files.map((file) => (CHAPTER_TITLES[file] ?? fallbackTitle(file)).toLowerCase())
-  );
-  const existingByTitle = new Map<string, { id: string }>();
-  for (const existingCategory of hadith.categories) {
-    for (const doc of existingCategory.documents) {
-      existingByTitle.set(doc.title.toLowerCase(), doc);
-    }
-  }
-
-  let category = hadith.categories.find(
-    (c) => c.title.toLowerCase() === "hadith"
-  );
-  if (!category) {
-    category = {
-      id: randomUUID(),
-      title: "Hadith",
+  const chapterCategories = files.map((file, index) => {
+    const meta = CHAPTERS[file];
+    const title = meta?.title ?? fallbackTitle(file);
+    return {
+      id: meta?.categoryId ?? randomUUID(),
+      title,
       description: "",
-      sortOrder: 0,
-      documents: [],
+      sortOrder: index,
+      documents: [
+        {
+          id: meta?.docId ?? randomUUID(),
+          title,
+          content: readFileSync(join(dir, file), "utf8"),
+          sortOrder: 0,
+        },
+      ],
     };
-  }
-  const target = category;
-  const extraDocs = target.documents.filter(
-    (doc) => !chapterTitles.has(doc.title.toLowerCase())
-  );
-  target.documents = [
-    ...files.map((file, index) => {
-      const title = CHAPTER_TITLES[file] ?? fallbackTitle(file);
-      const existing = existingByTitle.get(title.toLowerCase());
-      return {
-        id: existing?.id ?? randomUUID(),
-        title,
-        content: readFileSync(join(dir, file), "utf8"),
-        sortOrder: index,
-      };
-    }),
-    ...extraDocs.map((doc, index) => ({
-      ...doc,
-      sortOrder: files.length + index,
-    })),
-  ];
-  // Replace the old one-category-per-chapter import with one "Hadith"
-  // category whose documents render as subcards (like Quran surahs).
+  });
+
+  const legacyTitles = new Set([
+    ...Object.values(CHAPTERS).map((c) => c.title.toLowerCase()),
+    "hadith",
+  ]);
   const otherCategories = hadith.categories
-    .filter((c) => c.id !== target.id && !legacyTitles.has(c.title.toLowerCase()))
-    .map((c, index) => ({ ...c, sortOrder: index + 1 }));
-  hadith.categories = [target, ...otherCategories];
+    .filter((c) => !legacyTitles.has(c.title.toLowerCase()))
+    .map((c, index) => ({ ...c, sortOrder: files.length + index }));
+  hadith.categories = [...chapterCategories, ...otherCategories];
 
   const publish = await call("/admin/content/publish", {
     method: "POST",

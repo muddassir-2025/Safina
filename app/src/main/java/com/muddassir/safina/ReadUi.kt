@@ -244,6 +244,7 @@ class AdminContentState(
     var busy by mutableStateOf(false)
     var message by mutableStateOf<String?>(null)
     var error by mutableStateOf<String?>(null)
+    var unavailable by mutableStateOf(false)
 
     fun reset() {
         published = null
@@ -254,6 +255,7 @@ class AdminContentState(
         busy = false
         message = null
         error = null
+        unavailable = false
     }
 
     fun load() {
@@ -261,6 +263,7 @@ class AdminContentState(
             loading = true
             error = null
             message = null
+            unavailable = false
             try {
                 val ws = repo.adminWorkspace()
                 val publishedSafe = ensureFoundational(ws.published)!!
@@ -290,7 +293,12 @@ class AdminContentState(
                     }
                 }
             } catch (e: Exception) {
-                error = e.message ?: "Couldn't load admin workspace"
+                if ((e as? ApiException)?.status == 404) {
+                    unavailable = true
+                    error = null
+                } else {
+                    error = e.message ?: "Couldn't load admin workspace"
+                }
             } finally {
                 loading = false
             }
@@ -579,14 +587,8 @@ fun ReadHost(
     var pendingUploadTarget by remember { mutableStateOf<Pair<String, String>?>(null) }
     var moveTarget by remember { mutableStateOf<Pair<Set<String>, String>?>(null) } // docIds + from collection
 
-    fun landingRoute(collection: DisplayCollection): ReadRoute {
-        val direct = collection.categories.singleOrNull()
-            ?.takeIf { it.title.equals(collection.title, ignoreCase = true) }
-        return if (direct != null) ReadRoute.Documents(collection.id, direct.id)
-        else ReadRoute.Categories(collection.id)
-    }
-
     val adminAuthToken = AdminSession.authToken
+    val manageMode = developerMode && !admin.unavailable
     LaunchedEffect(developerMode, adminAuthToken, token) {
         if (developerMode) admin.load() else admin.reset()
     }
@@ -599,16 +601,16 @@ fun ReadHost(
     }
 
     // Home / Read card deep link into a collection.
-    LaunchedEffect(initialCollectionSlug, tree, admin.working, developerMode) {
+    LaunchedEffect(initialCollectionSlug, tree, admin.working, manageMode) {
         val slug = initialCollectionSlug ?: return@LaunchedEffect
-        val collections = if (developerMode && admin.working != null) {
+        val collections = if (manageMode && admin.working != null) {
             displayCollectionsFromDraft(admin.working)
         } else {
             displayCollectionsFromTree(tree)
         }
         val found = collections.firstOrNull { it.slug == slug }
         if (found != null) {
-            route = landingRoute(found)
+            route = ReadRoute.Categories(found.id)
             onInitialHandled()
         } else if (!treeLoading) {
             onInitialHandled()
@@ -636,7 +638,7 @@ fun ReadHost(
     }
 
     fun startUpload(collectionId: String, categoryId: String) {
-        if (!developerMode || admin.working == null) {
+        if (!manageMode || admin.working == null) {
             toast(context, "Enable Developer Mode to upload content")
             return
         }
@@ -644,7 +646,7 @@ fun ReadHost(
         mdPicker.launch(arrayOf("*/*"))
     }
 
-    val collections = if (developerMode && admin.working != null) {
+    val collections = if (manageMode && admin.working != null) {
         displayCollectionsFromDraft(admin.working)
     } else {
         displayCollectionsFromTree(tree)
@@ -656,13 +658,10 @@ fun ReadHost(
                 ReadRoute.Library -> LibraryScreen(
                     collections = collections,
                     loading = treeLoading && tree == null,
-                    developerMode = developerMode,
+                    developerMode = manageMode,
                     admin = admin,
                     onOpenQuran = onOpenQuran,
-                    onOpenCollection = { id ->
-                        val selected = collections.firstOrNull { it.id == id }
-                        route = if (selected != null) landingRoute(selected) else ReadRoute.Categories(id)
-                    }
+                    onOpenCollection = { id -> route = ReadRoute.Categories(id) }
                 )
 
                 is ReadRoute.Categories -> {
@@ -675,7 +674,7 @@ fun ReadHost(
                         }
                         CategoriesScreen(
                             collection = collection,
-                            developerMode = developerMode,
+                            developerMode = manageMode,
                             admin = admin,
                             onBack = { route = ReadRoute.Library },
                             onOpenCategory = { catId -> route = ReadRoute.Documents(collection.id, catId) },
@@ -697,23 +696,15 @@ fun ReadHost(
                                 route = ReadRoute.Documents(collection.id, category.id)
                             }
                         }
-                        val directCategory = collection.categories.singleOrNull()
-                            ?.takeIf { it.title.equals(collection.title, ignoreCase = true) }
                         DocumentsScreen(
                             collection = collection,
                             category = category,
                             allCollections = collections,
                             repo = repo,
                             token = token,
-                            developerMode = developerMode,
+                            developerMode = manageMode,
                             admin = admin,
-                            onBack = {
-                                route = if (directCategory?.id == category.id) ReadRoute.Library
-                                else ReadRoute.Categories(collection.id)
-                            },
-                            onOpenCategories = if (directCategory?.id == category.id) {
-                                { route = ReadRoute.Categories(collection.id) }
-                            } else null,
+                            onBack = { route = ReadRoute.Categories(collection.id) },
                             onOpenDocument = { doc ->
                                 route = ReadRoute.Reader(doc.id, doc.title, collection.id, category.id)
                             },
@@ -728,7 +719,7 @@ fun ReadHost(
 
                 is ReadRoute.Reader -> {
                     val routeCollection = collections.findForRoute(current.collectionId)
-                    val draftDoc = if (developerMode) {
+                    val draftDoc = if (manageMode) {
                         admin.working?.collections?.find { it.id == current.collectionId }
                             ?.categories?.find { it.id == current.categoryId }
                             ?.documents?.find { it.id == current.docId }
@@ -739,7 +730,7 @@ fun ReadHost(
                         repo = repo,
                         token = token,
                         onBack = { route = ReadRoute.Documents(current.collectionId, current.categoryId) },
-                        initialContent = if (developerMode && admin.working != null) draftDoc?.content else null,
+                        initialContent = if (manageMode && admin.working != null) draftDoc?.content else null,
                         draftCategoryTitle = routeCollection?.categories?.firstOrNull { it.id == current.categoryId }?.title ?: "",
                         draftCollectionTitle = routeCollection?.title ?: ""
                     )
@@ -923,26 +914,28 @@ private fun RectCollectionCard(
     Box(
         Modifier
             .fillMaxWidth()
+            .height(180.dp)
             .clip(RoundedCornerShape(28.dp))
             .background(SafinaSurface)
             .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 24.dp)
+            .padding(horizontal = 24.dp, vertical = 18.dp),
+        contentAlignment = Alignment.CenterStart
     ) {
-        Column {
+        Column(Modifier.fillMaxWidth()) {
             Text(
                 title,
-                fontSize = 23.sp,
-                lineHeight = 29.sp,
+                fontSize = 30.sp,
+                lineHeight = 36.sp,
                 color = SafinaInk,
                 fontFamily = androidx.compose.ui.text.font.FontFamily.Serif,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.23).sp,
+                letterSpacing = (-0.3).sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
             )
             if (subtitle.isNotBlank()) {
-                Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
                     subtitle,
                     fontSize = 14.sp,
@@ -1394,8 +1387,7 @@ private fun DocumentsScreen(
     onOpenDocument: (DisplayDoc) -> Unit,
     onEditDocument: (DisplayDoc) -> Unit,
     onUpload: () -> Unit,
-    onRequestMove: (Set<String>) -> Unit,
-    onOpenCategories: (() -> Unit)? = null
+    onRequestMove: (Set<String>) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -1441,11 +1433,6 @@ private fun DocumentsScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title = category.title, onBack = onBack) {
             if (isAdmin) {
-                if (onOpenCategories != null) {
-                    TextButton(onClick = onOpenCategories) {
-                        Text("Categories", fontSize = 12.sp, color = SafinaAccent)
-                    }
-                }
                 if (!selectionMode && tab == DocTab.Documents) {
                     TextButton(onClick = { selectionMode = true; selected = emptySet() }) {
                         Text("Select", fontSize = 12.5.sp, color = SafinaInk)
