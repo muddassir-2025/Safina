@@ -14,7 +14,7 @@
     ytm-single-column-watch-next-results-renderer ytm-item-section-renderer:has(ytm-video-with-context-renderer, ytm-compact-video-renderer, yt-lockup-view-model),
     ytm-watch yt-video-metadata-carousel-view-model,
     ytm-comments-entry-point-header-renderer, ytm-comment-section-renderer,
-    ytm-comment-thread-renderer, ytm-engagement-panel-section-list-renderer,
+    ytm-comment-thread-renderer, ytm-engagement-panel-section-list-renderer:not(.engagement-panel-playlist),
     ytm-promoted-video-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles-text-search-renderer,
     ytm-companion-slot, ytm-companion-slot-renderer, ytm-companion-ad-renderer, ytm-paid-content-overlay-renderer,
     ad-slot-renderer, ytm-ad-slot-renderer, ytm-in-feed-ad-layout-renderer, #player-ads, #masthead-ad,
@@ -49,6 +49,10 @@
     html:not(.safina-short) body { padding-bottom: 130px !important; }
     html.safina-short .ytReelPlayerOverlayViewModelHorizontalContainer { transform: translateY(-96px); }
     html.safina-short shorts-page, html.safina-short shorts-page * { touch-action: none !important; }
+    /* A playing playlist: its last video, and the strip that reopens the list, stay above the floating bar */
+    .engagement-panel-playlist .engagement-panel-content-wrapper { padding-bottom: 120px !important; }
+    ytm-playlist-engagement-panel > [class*="playlist-entrypoint"] { background: none !important; }
+    ytm-playlist-panel-entry-point { bottom: 112px !important; }
     /* Three-dot options open above the floating bar */
     bottom-sheet-container .ytSpecBottomSheetLayoutHost { bottom: 108px !important; }
     /* Centred in the header, where a channel page repeats its name */
@@ -234,6 +238,12 @@
     else if (!locked) locked = id;
     else if (locked !== id) location.replace('/shorts/' + locked);
     addIcons();
+    // The app keeps Restricted Mode on, so YouTube's switch for it would only mislead.
+    if (path.indexOf('/select_site') === 0) {
+      document.querySelectorAll('ytm-setting-boolean-renderer').forEach(function (row) {
+        if (/restricted mode/i.test(row.textContent)) row.style.display = 'none';
+      });
+    }
   };
   window.__safinaSync();
   setInterval(window.__safinaSync, 500);

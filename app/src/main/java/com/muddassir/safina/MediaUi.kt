@@ -87,9 +87,7 @@ internal data class MediaRules(
     /** Text and picture posts of channels. */
     val posts: Boolean = true,
     /** The user's own history, playlists and saved videos. */
-    val library: Boolean = true,
-    /** YouTube's own filter for mature videos. */
-    val restricted: Boolean = false
+    val library: Boolean = true
 )
 
 /**
@@ -138,13 +136,12 @@ private val MEDIA_ACCOUNT_HOSTS = setOf(
 private const val YOUTUBE_ORIGIN = "https://m.youtube.com"
 private const val RESTRICTED_FLAG = 0x8000000L
 
-/** YouTube's PREF cookie with Restricted Mode switched; it is one bit of the hexadecimal `f2` part. */
-internal fun restrictedPref(pref: String, on: Boolean): String {
+/** YouTube's PREF cookie with Restricted Mode on; it is one bit of the hexadecimal `f2` part. */
+internal fun restrictedPref(pref: String): String {
     val parts = pref.split('&').filter { it.isNotBlank() }
     val flags = parts.firstOrNull { it.startsWith("f2=") }?.drop(3)?.toLongOrNull(16) ?: 0L
-    val next = if (on) flags or RESTRICTED_FLAG else flags and RESTRICTED_FLAG.inv()
-    val rest = parts.filterNot { it.startsWith("f2=") }
-    return (if (next == 0L) rest else rest + "f2=${next.toString(16)}").joinToString("&")
+    if (flags and RESTRICTED_FLAG != 0L) return pref
+    return (parts.filterNot { it.startsWith("f2=") } + "f2=${(flags or RESTRICTED_FLAG).toString(16)}").joinToString("&")
 }
 
 private fun isHome(raw: String): Boolean = Uri.parse(raw).let {
@@ -204,7 +201,7 @@ class MediaWebState(private val context: Context) {
             MediaRules(
                 prefs.getBoolean("search", it.search), prefs.getBoolean("home", it.home),
                 prefs.getBoolean("shorts", it.shorts), prefs.getBoolean("posts", it.posts),
-                prefs.getBoolean("library", it.library), prefs.getBoolean("restricted", it.restricted)
+                prefs.getBoolean("library", it.library)
             )
         }
     )
@@ -213,33 +210,26 @@ class MediaWebState(private val context: Context) {
     var menuOpen by mutableStateOf(false)
 
     internal fun changeRules(next: MediaRules) {
-        val restrictedChanged = next.restricted != rules.restricted
         rules = next
         prefs.edit().putBoolean("search", next.search).putBoolean("home", next.home)
             .putBoolean("shorts", next.shorts).putBoolean("posts", next.posts)
-            .putBoolean("library", next.library).putBoolean("restricted", next.restricted).apply()
-        if (restrictedChanged) writeRestricted(next.restricted)
+            .putBoolean("library", next.library).apply()
         val view = webView ?: return
-        when {
-            safeMediaUrl(currentUrl, next) == null -> view.loadUrl(SUBSCRIPTIONS_URL)
-            restrictedChanged -> view.reload()
-            else -> applyRules(view)
-        }
+        if (safeMediaUrl(currentUrl, next) == null) view.loadUrl(SUBSCRIPTIONS_URL) else applyRules(view)
     }
 
-    private fun writeRestricted(on: Boolean) {
+    /**
+     * Restricted Mode, YouTube's filter for mature videos, is always on. YouTube keeps it
+     * in a cookie that it sometimes rewrites, so it is put back around every page.
+     */
+    private fun keepRestricted() {
         val cookies = CookieManager.getInstance()
         val current = cookies.getCookie(YOUTUBE_ORIGIN).orEmpty().split(';')
-            .map { it.trim() }.firstOrNull { it.startsWith("PREF=") }?.removePrefix("PREF=")
-        val wanted = restrictedPref(current.orEmpty(), on)
-        if (wanted == current.orEmpty()) return
+            .map { it.trim() }.firstOrNull { it.startsWith("PREF=") }?.removePrefix("PREF=").orEmpty()
+        val wanted = restrictedPref(current)
+        if (wanted == current) return
         cookies.setCookie(YOUTUBE_ORIGIN, "PREF=$wanted; Domain=.youtube.com; Path=/; Secure; Max-Age=63072000")
         cookies.flush()
-    }
-
-    /** YouTube sometimes rewrites the cookie without the flag, so it is put back before each page. */
-    private fun keepRestricted() {
-        if (rules.restricted) writeRestricted(true)
     }
 
     private fun applyRules(view: WebView) {
@@ -668,9 +658,6 @@ private fun MediaMenu(state: MediaWebState) {
             }
             SettingsToggleRow("Library", "Your history, playlists and saved videos", rules.library) {
                 state.changeRules(rules.copy(library = !rules.library))
-            }
-            SettingsToggleRow("Restricted Mode", "YouTube's filter for mature videos", rules.restricted) {
-                state.changeRules(rules.copy(restricted = !rules.restricted))
             }
             MenuHeading("Account")
             MenuLink("Switch account and YouTube settings") { state.open(SETTINGS_URL) }

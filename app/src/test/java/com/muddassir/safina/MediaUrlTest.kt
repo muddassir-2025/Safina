@@ -51,12 +51,11 @@ class MediaUrlTest {
     }
 
     @Test
-    fun restrictedModeChangesOnlyItsOwnFlag() {
+    fun restrictedModeIsAddedWithoutLosingOtherPreferences() {
         val pref = "tz=Asia.Calcutta&f5=30000"
-        assertEquals("$pref&f2=8000000", restrictedPref(pref, true))
-        assertEquals(pref, restrictedPref("$pref&f2=8000000", false))
-        assertEquals("$pref&f2=8000010", restrictedPref("f2=10&$pref", true))
-        assertEquals("$pref&f2=10", restrictedPref("$pref&f2=8000010", false))
-        assertEquals("f2=8000000", restrictedPref("", true))
+        assertEquals("$pref&f2=8000000", restrictedPref(pref))
+        assertEquals("$pref&f2=8000010", restrictedPref("f2=10&$pref"))
+        assertEquals("f2=8000000&$pref", restrictedPref("f2=8000000&$pref"))
+        assertEquals("f2=8000000", restrictedPref(""))
     }
 }
