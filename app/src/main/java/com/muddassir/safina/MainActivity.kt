@@ -313,6 +313,11 @@ fun ZikrApp() {
     var previewScene by remember { mutableStateOf<HtmlSceneMeta?>(null) }
     var pendingThumb by remember { mutableStateOf<String?>(null) }
 
+    // First, so anything open on top of a tab closes before the tab does.
+    BackHandler(enabled = screen == AppScreen.Dashboard && (currentTab == AppTab.Read || currentTab == AppTab.Dhikr)) {
+        readReturnTab = null
+        currentTab = AppTab.Home
+    }
     BackHandler(enabled = editorOpen || pendingBytes != null || previewScene != null) {
         when {
             editorOpen && pendingBytes == null -> {

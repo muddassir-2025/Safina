@@ -44,9 +44,15 @@ export function titleError(title: unknown): string | null {
   return null;
 }
 
-export function channelError(name: unknown): string | null {
-  if (typeof name !== "string" || !CHANNEL_RE.test(name.trim())) {
-    return "Channel name must be 3-20 characters: letters, numbers or underscore";
+/** One spelling for names that look the same: plain forms of letters, single spaces, plain apostrophes. */
+export function cleanChannel(name: unknown): string {
+  return typeof name === "string" ? name.normalize("NFKC").replace(/[\u2018\u2019]/g, "'").replace(/\s+/g, " ").trim() : "";
+}
+
+/** [name] as returned by cleanChannel. */
+export function channelError(name: string): string | null {
+  if (!CHANNEL_RE.test(name)) {
+    return "Use 2-30 characters: letters, numbers, spaces or . _ - ' &";
   }
   return null;
 }

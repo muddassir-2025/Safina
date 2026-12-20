@@ -59,4 +59,12 @@ class MarkdownLogicTest {
         )
         assertEquals("Untitled", titleFromMarkdown("", ".md"))
     }
+
+    @org.junit.Test
+    fun channelNamesAllowEveryLanguage() {
+        listOf("Umm Yusuf", "نور القرآن", "M. Ali-Khan's", "हिन्दी", "a1", "old_name")
+            .forEach { org.junit.Assert.assertTrue(it, CHANNEL_NAME_RE.matches(it)) }
+        listOf("", "a", "...", "a/b", "<b>", "x".repeat(31))
+            .forEach { org.junit.Assert.assertFalse(it, CHANNEL_NAME_RE.matches(it)) }
+    }
 }

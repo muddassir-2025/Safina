@@ -451,10 +451,14 @@ fun ProfileSheet(
     }
 }
 
+/** The same rule as CHANNEL_RE on the server. */
+internal val CHANNEL_NAME_RE = Regex("^(?=.*[\\p{L}\\p{N}])[\\p{L}\\p{M}\\p{N} ._'’&-]{2,30}$")
+
 @Composable
 fun ChannelSheet(onDismiss: () -> Unit, onSaved: () -> Unit) {
     val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
+    val current = CloudSession.profile?.channelName.orEmpty()
+    var name by remember { mutableStateOf(current) }
     var available by remember { mutableStateOf<Boolean?>(null) }
     var checking by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
@@ -465,26 +469,27 @@ fun ChannelSheet(onDismiss: () -> Unit, onSaved: () -> Unit) {
         val candidate = name.trim()
         available = null
         error = null
-        if (token == null || candidate.length < 3) return@LaunchedEffect
+        if (token == null || !CHANNEL_NAME_RE.matches(candidate)) return@LaunchedEffect
         checking = true
         delay(350)
         available = runCatching { Api.checkChannel(candidate, token) }.getOrNull()
         checking = false
     }
 
-    val valid = Regex("^[A-Za-z0-9_]{3,20}$").matches(name.trim())
-    val canSave = valid && available == true && !saving
+    val valid = CHANNEL_NAME_RE.matches(name.trim())
+    // The server checks again, so a slow connection doesn't hold up saving.
+    val canSave = valid && available != false && !saving && name.trim() != current
 
     Sheet(onDismiss) {
-        SheetTitle("Choose a channel name", "This is the author name on your public scenes.")
+        SheetTitle("Choose a channel name", "People see this name on what you publish.")
         Spacer(Modifier.height(14.dp))
-        Field(name, "3–20 letters, numbers or _", { name = it.take(20) })
+        Field(name, "Your name or a name you like", { name = it.take(30) })
         Spacer(Modifier.height(8.dp))
         when {
             checking -> Text("Checking availability…", fontSize = 11.5.sp, color = SafinaMuted)
             error != null -> Text(error!!, fontSize = 11.5.sp, color = Color(0xFFB06A5C))
             !valid && name.isNotEmpty() -> Text(
-                "3–20 characters: letters, numbers or underscore",
+                "Use 2–30 letters, numbers, spaces or . _ - ' &",
                 fontSize = 11.5.sp,
                 color = Color(0xFFB06A5C)
             )

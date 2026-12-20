@@ -61,4 +61,5 @@ export function adminEmails(): Set<string> {
 export const MAX_HTML_BYTES = 1024 * 1024;
 export const MAX_TITLE_LENGTH = 40;
 export const MAX_COLLECTION_NAME = 40;
-export const CHANNEL_RE = /^[A-Za-z0-9_]{3,20}$/;
+/** Letters and numbers of any language, spaces and . _ - ' & with at least one letter or number. */
+export const CHANNEL_RE = /^(?=.*[\p{L}\p{N}])[\p{L}\p{M}\p{N} ._'&-]{2,30}$/u;

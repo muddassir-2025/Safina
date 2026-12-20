@@ -48,6 +48,23 @@ check("publish needs Google", (await call("POST", docs, reviewer, file("A", "B")
 check("publish needs a channel", (await call("POST", docs, author, file("A", "B"))).json.code === "CHANNEL_REQUIRED");
 await call("PUT", "/profile/channel", author, { channelName: `author_${tag}` });
 await call("PUT", "/profile/channel", reader, { channelName: `reader_${tag}` });
+const namer = await user("namer");
+const rename = async (channelName: string) => {
+  const free = await call("GET", `/profile/channel/available?name=${encodeURIComponent(channelName)}`, namer);
+  const set = await call("PUT", "/profile/channel", namer, { channelName });
+  return free.json.available && set.status === 200 ? set.json.profile.channelName : set.status;
+};
+for (const name of [`Umm Yusuf ${tag}`, `نور القرآن ${tag}`, `M. Ali-Khan's ${tag}`, `हिन्दी ${tag}`]) {
+  check(`channel name "${name}"`, (await rename(name)) === name);
+}
+check("extra spaces are tidied", (await rename(`  Two   Words ${tag} `)) === `Two Words ${tag}`);
+for (const name of ["", "a", "...", "a/b", "a\u202eb", "<b>hi</b>", "x".repeat(31)]) {
+  check(`channel name refused: ${JSON.stringify(name)}`, (await rename(name)) === 400);
+}
+check("taken in other letter case", (await rename(`AUTHOR_${tag}`)) === 409);
+const spaced = encodeURIComponent(`Two Words ${tag}`);
+check("spaced channel can be followed", (await call("PUT", `/repository/channels/${spaced}/follow`, reader)).status === 200);
+await call("DELETE", `/repository/channels/${spaced}/follow`, reader);
 check("title required", (await call("POST", docs, author, file("  ", "B"))).status === 400);
 check("category required", (await call("POST", docs, author, file("A", ""))).status === 400);
 check("content required", (await call("POST", docs, author, file("A", "B", " \n "))).status === 400);

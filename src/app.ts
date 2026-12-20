@@ -33,6 +33,7 @@ import { registerRepositoryRoutes } from "./repository.js";
 import { rateLimit, userKey } from "./rate.js";
 import {
   channelError,
+  cleanChannel,
   checkSceneHtml,
   collectionNameError,
   sceneSize,
@@ -209,12 +210,12 @@ app.get("/auth/me", async (c) => {
 
 app.get("/profile/channel/available", async (c) => {
   const user = await requireUser(c);
-  const name = c.req.query("name") ?? "";
+  const name = cleanChannel(c.req.query("name"));
   if (channelError(name)) return c.json({ available: false, error: channelError(name) });
   const rows = await db
     .select({ userId: profiles.userId })
     .from(profiles)
-    .where(sql`lower(${profiles.channelName}) = lower(${name.trim()})`)
+    .where(sql`lower(${profiles.channelName}) = lower(${name})`)
     .limit(1);
   const owner = rows[0];
   return c.json({ available: !owner || owner.userId === user.userId });
@@ -223,7 +224,7 @@ app.get("/profile/channel/available", async (c) => {
 app.put("/profile/channel", async (c) => {
   const user = await requireUser(c);
   const body = await jsonBody(c);
-  const name = typeof body.channelName === "string" ? body.channelName.trim() : "";
+  const name = cleanChannel(body.channelName);
   const problem = channelError(name);
   if (problem) throw new HttpError(400, problem, "INVALID_CHANNEL");
 

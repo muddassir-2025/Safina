@@ -251,7 +251,7 @@ internal fun ReadHost(
                         onMoveTo = { movingDoc = it },
                         onDelete = { admin.deleteDocument(collection.id, it.id) }
                     ),
-                    onBack = { route = ReadRoute.Library },
+                    onBack = { leave(null) },
                     onOpenDocument = { route = ReadRoute.Reader(collection.slug, it.id, it.title, null, current) },
                     onOpenPassage = {
                         route = if (it.isWholePage) ReadRoute.Reader(collection.slug, it.docId, it.docTitle, null, current)
