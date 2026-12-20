@@ -7,7 +7,7 @@
   var style = document.createElement('style');
   style.id = 'safina-media-style';
   style.textContent = `
-    /* Recommendations, comments, end screens and ads */
+    /* Recommendations, YouTube's own comments (Safina shows filtered ones), end screens and ads */
     ytm-watch-next-secondary-results-renderer, ytd-watch-next-secondary-results-renderer,
     ytd-watch-flexy #secondary,
     ytm-item-section-renderer[section-identifier="related"],
@@ -15,6 +15,7 @@
     ytm-single-column-watch-next-results-renderer ytm-item-section-renderer:has(ytm-video-with-context-renderer, ytm-compact-video-renderer, yt-lockup-view-model),
     ytm-watch yt-video-metadata-carousel-view-model,
     ytm-comments-entry-point-header-renderer, ytm-comment-section-renderer,
+    ytm-watch ytm-item-section-renderer:has(comments-entry-point-teaser-view-model, yt-comments-entry-point-message-view-model),
     ytm-comment-thread-renderer, ytm-engagement-panel-section-list-renderer:not(.engagement-panel-playlist),
     ytm-promoted-video-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles-text-search-renderer,
     ytm-companion-slot, ytm-companion-slot-renderer, ytm-companion-ad-renderer, ytm-paid-content-overlay-renderer,
@@ -56,7 +57,7 @@
     ytm-playlist-panel-entry-point { bottom: 112px !important; }
     /* Three-dot options open above the floating bar */
     bottom-sheet-container .ytSpecBottomSheetLayoutHost { bottom: 108px !important; }
-    /* Centred in the header, where a channel page repeats its name */
+    /* Placed by script between the logo and the buttons, where a channel page repeats its name */
     #safina-icons { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; z-index: 2; }
     #safina-icons.searching { display: none; }
     header.mobile-topbar-header:has(#safina-icons) .mobile-topbar-title { visibility: hidden; }
@@ -75,6 +76,21 @@
     .safina-icon { width: 40px; height: 48px; padding: 12px 8px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
     .safina-icon.on, #safina-gear { opacity: 1; }
     .safina-icon svg { width: 24px; height: 24px; display: block; fill: currentColor; }
+    /* Description and comments under a video */
+    #safina-about { padding: 4px 12px 8px; font: 400 14px/21px Roboto, sans-serif; color: #0f0f0f; }
+    #safina-about[data-dark] { color: #f1f1f1; }
+    #safina-about button { border: 0; color: inherit; font: 500 14px/20px Roboto, sans-serif; }
+    #safina-about .tabs { display: flex; gap: 8px; }
+    #safina-about .tabs button { flex: 1; padding: 10px; border-radius: 12px; background: rgba(128,128,128,.16); }
+    #safina-about .tabs button[aria-expanded="true"] { background: rgba(128,128,128,.38); }
+    #safina-about .box { padding: 14px 4px 0; }
+    #safina-about .text { white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+    #safina-about .comment { padding: 0 0 16px; }
+    #safina-about .who { font-size: 12px; line-height: 18px; opacity: .65; }
+    #safina-about .replies { padding: 10px 0 0 16px; }
+    #safina-about .replies .comment { padding-bottom: 12px; }
+    #safina-about .more { padding: 8px 0; background: none; color: #3ea6ff; }
+    #safina-about a { color: #3ea6ff; }
     html.safina-no-home #safina-home, html.safina-no-library #safina-library { display: none; }
   `;
   (document.head || document.documentElement).appendChild(style);
@@ -128,10 +144,195 @@
     // The header is dark over a video even in light mode; follow YouTube's own buttons.
     var content = bar.querySelector('.mobile-topbar-header-content');
     if (content) group.style.color = getComputedStyle(content.querySelector('button') || content).color;
+    // In the middle of the free space between the logo and the first button; the middle of the screen looks too far left.
+    var header = bar.getBoundingClientRect(), middle = header.width / 2;
+    var buttons = [].map.call(content ? content.querySelectorAll(':scope > :not(.mobile-topbar-title)') : [], function (b) { return b.getBoundingClientRect(); })
+      .filter(function (r) { return r.width > 0; });
+    if (buttons.length && header.width > 0) {
+      var from = logo.getBoundingClientRect().right, to = Math.min.apply(null, buttons.map(function (r) { return r.left; }));
+      middle = Math.max(middle, Math.min((from + to) / 2, to - group.offsetWidth / 2) - header.left);
+    }
+    var place = header.width > 0 ? Math.round(middle) + 'px' : '50%';
+    if (group.style.left !== place) group.style.left = place;
     function mark(id, on) { document.getElementById(id).classList.toggle('on', on); }
     mark('safina-home', location.pathname === '/');
     mark('safina-subs', location.pathname.indexOf('/feed/subscriptions') === 0);
     mark('safina-library', /^\/feed\/(library|you|history|playlists)/.test(location.pathname));
+  }
+
+  /* ---------------- description and comments ---------------- */
+
+  function make(tag, className, text) {
+    var e = document.createElement(tag);
+    if (className) e.className = className;
+    if (text) e.textContent = text;
+    return e;
+  }
+  /** Every value of [key] inside [data], without looking further into what was found. */
+  function collect(data, key, found) {
+    found = found || [];
+    if (data && typeof data === 'object') Object.keys(data).forEach(function (k) {
+      if (k === key) found.push(data[k]); else collect(data[k], key, found);
+    });
+    return found;
+  }
+  function plainText(text) {
+    if (!text) return '';
+    return text.simpleText || (text.runs || []).map(function (run) { return run.text || ''; }).join('');
+  }
+  function tokenOf(item) {
+    var command = item && collect(item, 'continuationCommand')[0];
+    return command && command.token;
+  }
+
+  /* Restricted Mode makes YouTube leave out all comments. They are asked for here without the
+     user's account or cookies, shown as plain text, and pass the same word filter as titles. */
+  function askYouTube(body) {
+    var version;
+    try { version = window.ytcfg.get('INNERTUBE_CONTEXT').client.clientVersion; } catch (e) {}
+    body.context = { client: { clientName: 'MWEB', clientVersion: version || '2.20261218.00.00', hl: document.documentElement.lang || 'en' } };
+    return fetch('/youtubei/v1/next?prettyPrint=false', {
+      method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body)
+    }).then(function (r) { if (!r.ok) throw new Error(r.status); return r.json(); });
+  }
+  function commentsToken(id) {
+    return askYouTube({ videoId: id }).then(function (data) {
+      var panel = (data.engagementPanels || []).map(function (p) { return p.engagementPanelSectionListRenderer || {}; })
+        .filter(function (p) { return /comment/.test(p.panelIdentifier || ''); })[0];
+      return panel && tokenOf(collect(panel, 'continuationItemRenderer')[0] || panel);
+    });
+  }
+  function showComment(comment, replies) {
+    var author = plainText(comment.authorText), text = plainText(comment.contentText);
+    if (!text || explicit(text) || explicit(author)) return null;
+    var box = make('div', 'comment'), likes = plainText(comment.voteCount);
+    box.appendChild(make('div', 'who', [author, plainText(comment.publishedTimeText), likes && likes !== '0' && likes + ' likes'].filter(Boolean).join('  ·  ')));
+    box.appendChild(make('div', 'text', text));
+    var token = replies && tokenOf(collect(replies, 'continuationItemRenderer')[0]);
+    if (token) {
+      var count = comment.replyCount, list = make('div', 'replies');
+      moreButton(box, count ? count + (count === 1 ? ' reply' : ' replies') : 'Replies', token, list);
+      box.appendChild(list);
+    }
+    return box;
+  }
+  /** Loads the next comments into [list] when tapped. */
+  function moreButton(parent, label, token, list) {
+    var button = make('button', 'more', label);
+    button.addEventListener('click', function () {
+      button.disabled = true;
+      button.textContent = 'Loading…';
+      loadComments(token, list).then(function () { button.remove(); }, function () {
+        button.disabled = false;
+        button.textContent = "Couldn't load. Try again";
+      });
+    });
+    parent.appendChild(button);
+  }
+  function loadComments(token, list) {
+    return askYouTube({ continuation: token }).then(function (data) {
+      var shown = 0, next = null;
+      collect(data, 'continuationItems').forEach(function (items) {
+        items.forEach(function (item) {
+          var thread = item.commentThreadRenderer;
+          var comment = thread ? thread.comment && thread.comment.commentRenderer : item.commentRenderer;
+          if (item.continuationItemRenderer) next = tokenOf(item.continuationItemRenderer);
+          var box = comment && showComment(comment, thread && thread.replies);
+          if (box) { list.appendChild(box); shown++; }
+        });
+      });
+      if (next) moreButton(list, 'Show more', next, list);
+      return shown;
+    });
+  }
+  function fillComments(box, id) {
+    box.textContent = 'Loading comments…';
+    commentsToken(id).then(function (token) {
+      if (!token) { box.textContent = 'This video has no comments.'; return; }
+      var list = make('div');
+      return loadComments(token, list).then(function (shown) {
+        box.textContent = '';
+        if (shown || list.children.length) box.appendChild(list); else box.textContent = 'This video has no comments.';
+      });
+    }).catch(function () {
+      box.textContent = '';
+      var retry = make('button', 'more', "Couldn't load the comments. Try again");
+      retry.addEventListener('click', function () { fillComments(box, id); });
+      box.appendChild(retry);
+    });
+  }
+  function fillDescription(box, id) {
+    var video = (window.__safinaVideos || {})[id];
+    var text = make('div', 'text'), written = video ? video.description : '', at = 0;
+    // Times jump to that moment; addresses stay plain text.
+    written.replace(/(?:^|[\s(\[])((?:(\d{1,2}):)?(\d{1,2}):(\d{2}))(?![\d:])/g, function (all, time, h, m, s, start) {
+      start += all.length - time.length;
+      text.appendChild(document.createTextNode(written.slice(at, start)));
+      var link = make('a', '', time);
+      link.addEventListener('click', function () {
+        var player = document.querySelector('.html5-video-player video, video');
+        if (player) player.currentTime = (+h || 0) * 3600 + +m * 60 + +s;
+      });
+      text.appendChild(link);
+      at = start + time.length;
+      return all;
+    });
+    text.appendChild(document.createTextNode(written.slice(at) || (at ? '' : 'This video has no description.')));
+    box.textContent = '';
+    box.appendChild(text);
+  }
+  function openAbout(part, only) {
+    var about = document.getElementById('safina-about');
+    if (!about) return;
+    var id = about.dataset.video;
+    var open = only || about.dataset.open !== part ? part : '';
+    about.dataset.open = open;
+    ['description', 'comments'].forEach(function (name) {
+      about.querySelector('[data-tab="' + name + '"]').setAttribute('aria-expanded', String(name === open));
+      about.querySelector('[data-box="' + name + '"]').hidden = name !== open;
+    });
+    var box = open && about.querySelector('[data-box="' + open + '"]');
+    if (box && !box.firstChild) (open === 'comments' ? fillComments : fillDescription)(box, id);
+  }
+  function addAbout() {
+    var id = location.pathname === '/watch' && new URLSearchParams(location.search).get('v');
+    var about = document.getElementById('safina-about');
+    var info = id && document.querySelector('ytm-watch ytm-slim-video-metadata-section-renderer');
+    if (about && (!info || about.dataset.video !== id)) { about.remove(); about = null; }
+    if (!info) return;
+    if (!about) {
+      about = make('div');
+      about.id = 'safina-about';
+      about.dataset.video = id;
+      var tabs = make('div', 'tabs');
+      about.appendChild(tabs);
+      [['description', 'Description'], ['comments', 'Comments']].forEach(function (part) {
+        var button = make('button', '', part[1]), box = make('div', 'box');
+        button.dataset.tab = part[0];
+        button.setAttribute('aria-expanded', 'false');
+        button.addEventListener('click', function () { openAbout(part[0]); });
+        tabs.appendChild(button);
+        box.dataset.box = part[0];
+        box.hidden = true;
+        about.appendChild(box);
+      });
+    }
+    if (info.nextElementSibling !== about) info.insertAdjacentElement('afterend', about);
+    // YouTube's page can be dark while the app is light, so its own text decides.
+    var light = getComputedStyle(info).color.match(/\d+/g);
+    about.toggleAttribute('data-dark', !!light && +light[0] > 128);
+  }
+
+  /* ---------------- Home, Subscriptions and Library ---------------- */
+
+  /** YouTube's own (hidden) buttons change the page without loading everything again. */
+  function goInPage(path) {
+    var tab = document.querySelector('ytm-pivot-bar-renderer ' +
+      (path === '/' ? '.pivot-w2w' : path === '/feed/library' ? '.pivot-you' : '.pivot-subs'));
+    if (!tab) { location.href = path; return; }
+    var before = location.href;
+    tab.click();
+    setTimeout(function () { if (location.href === before) location.href = path; }, 2500);
   }
 
   /* ---------------- Shorts: one at a time, from the list they were opened in ---------------- */
@@ -504,10 +705,13 @@
       : target.closest('#safina-subs, ytm-home-logo, #home-icon, .mobile-topbar-logo') ? '/feed/subscriptions' : null;
     if (goTo) {
       stop();
-      if (location.pathname === goTo) window.scrollTo(0, 0);
-      else location.href = goTo;
+      var here = location.pathname === '/feed/you' ? '/feed/library' : location.pathname;
+      if (here === goTo) window.scrollTo(0, 0);
+      else goInPage(goTo);
       return;
     }
+    // YouTube would open its own description, which also recommends videos.
+    if (target.closest('ytm-watch yt-video-metadata-view-model')) { stop(); openAbout('description'); return; }
     var a = target.closest('a[href]');
     if (!a) return;
     var u;
@@ -559,6 +763,7 @@
     else if (!locked) locked = id;
     else if (locked !== id) location.replace('/shorts/' + locked);
     addIcons();
+    addAbout();
     schedule();
     // The app keeps Restricted Mode on, so YouTube's switch for it would only mislead.
     if (path.indexOf('/select_site') === 0) {

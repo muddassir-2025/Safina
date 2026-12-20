@@ -130,6 +130,7 @@ fun ZikrApp() {
     val quranState = rememberQuranHubState()
     val contentRepo = remember { ContentRepository(context) }
     val mediaWeb = remember { MediaWebState(context) }
+    var mediaOpened by remember { mutableStateOf(false) }
     DisposableEffect(Unit) { onDispose { mediaWeb.destroy() } }
     var tree by remember { mutableStateOf<ContentTree?>(null) }
     var syncing by remember { mutableStateOf(false) }
@@ -462,6 +463,11 @@ fun ZikrApp() {
                     // A WebView can't be recorded for the blur.
                     val backdrop = rememberGlassBackdrop().takeIf { currentTab != AppTab.Media }
                     CompositionLocalProvider(LocalBottomBarSpace provides if (typing) 0.dp else bottomBarSpace()) {
+                    // Under the other tabs once it was opened, so it never has to load again.
+                    if (currentTab == AppTab.Media) mediaOpened = true
+                    if (mediaOpened) {
+                        MediaScreen(mediaWeb, darkMode, visible = currentTab == AppTab.Media, onExit = { currentTab = AppTab.Home })
+                    }
                     Box(Modifier.fillMaxSize().recordBackdrop(backdrop)) {
                         when (currentTab) {
                             AppTab.Home -> AppBackdrop {
@@ -547,7 +553,7 @@ fun ZikrApp() {
                                     }
                                 }
                             )
-                            AppTab.Media -> MediaScreen(mediaWeb, darkMode, onExit = { currentTab = AppTab.Home })
+                            AppTab.Media -> Unit
                         }
                     }
                     }

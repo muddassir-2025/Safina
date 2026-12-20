@@ -54,6 +54,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.graphics.Color as ComposeColor
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.key
@@ -93,6 +95,9 @@ import android.widget.FrameLayout
 
 /** How long a report can be taken back before it is sent. */
 private const val UNDO_MS = 7000L
+
+/** YouTube's dark background; Media loads on it whatever the app's theme is. */
+private const val MEDIA_DARK = 0xFF0F0F0F.toInt()
 
 private const val SUBSCRIPTIONS_URL = "https://m.youtube.com/feed/subscriptions"
 
@@ -203,9 +208,14 @@ class MediaWebState(private val context: Context) {
     private var customViewDialog: Dialog? = null
     private var currentUrl: String = SUBSCRIPTIONS_URL
 
-    /** True until the first page of a load has something to show. */
+    /** True until there is a page to show; later pages load while the last one stays. */
     var loading by mutableStateOf(true)
         private set
+
+    /** True while any page is on its way. */
+    var pageLoading by mutableStateOf(false)
+        private set
+    private var hasPage = false
 
     /** Message for a page that could not load; null while the page is usable. */
     var error by mutableStateOf<String?>(null)
@@ -214,6 +224,11 @@ class MediaWebState(private val context: Context) {
     /** YouTube answers a signed-out Subscriptions request with an empty page, so the app asks instead. */
     var needsSignIn by mutableStateOf(false)
         private set
+
+    private fun showPage() {
+        loading = false
+        if (error == null) hasPage = true
+    }
 
     private fun updateSignIn(url: String?) {
         needsSignIn = isSubscriptions(url) && !signedInToYouTube()
@@ -289,6 +304,7 @@ class MediaWebState(private val context: Context) {
 
     fun signIn() {
         needsSignIn = false
+        hasPage = false
         loading = true
         webView?.loadUrl(SIGN_IN_URL)
     }
@@ -327,7 +343,7 @@ class MediaWebState(private val context: Context) {
         }
         scope.launch { thumbnails.prepare() }
         refreshProtection()
-        view.setBackgroundColor(if (dark) 0xFF0F0F0F.toInt() else Color.WHITE)
+        view.setBackgroundColor(MEDIA_DARK)
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -428,13 +444,14 @@ class MediaWebState(private val context: Context) {
                 currentUrl = raw
                 keepRestricted()
                 error = null
-                loading = true
+                pageLoading = true
+                if (!hasPage) loading = true
                 needsSignIn = false
             }
 
             override fun onPageCommitVisible(view: WebView, url: String?) {
                 super.onPageCommitVisible(view, url)
-                loading = false
+                showPage()
                 applyRules(view)
             }
 
@@ -445,6 +462,8 @@ class MediaWebState(private val context: Context) {
             ) {
                 if (!request.isForMainFrame) return
                 loading = false
+                pageLoading = false
+                hasPage = false
                 error = when (failure.errorCode) {
                     ERROR_HOST_LOOKUP, ERROR_CONNECT, ERROR_IO, ERROR_TIMEOUT ->
                         "You're offline. Media needs an internet connection."
@@ -462,7 +481,8 @@ class MediaWebState(private val context: Context) {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
-                loading = false
+                pageLoading = false
+                showPage()
                 updateSignIn(url)
                 applyRules(view)
                 keepRestricted()
@@ -479,7 +499,7 @@ class MediaWebState(private val context: Context) {
                     return
                 }
                 currentUrl = raw
-                if (!loading) {
+                if (!pageLoading) {
                     updateSignIn(raw)
                     applyRules(view)
                 }
@@ -627,6 +647,8 @@ class MediaWebState(private val context: Context) {
             view.destroy()
         }
         webView = null
+        hasPage = false
+        pageLoading = false
         generation++
     }
 
@@ -650,10 +672,11 @@ class MediaWebState(private val context: Context) {
     }
 }
 
+/** Stays in place, out of sight, while another tab is [visible], so coming back finds the page as it was. */
 @Composable
-fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
+fun MediaScreen(webState: MediaWebState, dark: Boolean, visible: Boolean, onExit: () -> Unit) {
     LaunchedEffect(dark) { webState.setDark(dark) }
-    BackHandler(enabled = true) { if (!webState.handleBack()) onExit() }
+    BackHandler(enabled = visible) { if (!webState.handleBack()) onExit() }
     var webViewReady by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
@@ -685,15 +708,23 @@ fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
             key(webState.generation) {
                 AndroidView(
                     modifier = Modifier.fillMaxSize(),
-                    factory = { webState.obtain() }
+                    factory = { webState.obtain() },
+                    update = { it.visibility = if (visible) View.VISIBLE else View.INVISIBLE }
                 )
             }
         }
+        if (!visible) return@Box
+        if (webState.pageLoading && !webState.loading) {
+            LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(2.dp), color = SafinaAccent, trackColor = ComposeColor.Transparent
+            )
+        }
         if (error != null || webState.loading || webState.needsSignIn) {
+            val loadingOnly = error == null && !webState.needsSignIn
             Column(
                 Modifier
                     .fillMaxSize()
-                    .background(LocalSafinaPalette.current.backdropBottom)
+                    .background(if (loadingOnly) ComposeColor(MEDIA_DARK) else LocalSafinaPalette.current.backdropBottom)
                     .padding(32.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
@@ -722,7 +753,7 @@ fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
                 } else if (error == null) {
                     CircularProgressIndicator(color = SafinaAccent, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
                     Spacer(Modifier.height(14.dp))
-                    Text("Loading Media…", fontSize = 13.sp, color = SafinaMuted)
+                    Text("Loading Media…", fontSize = 13.sp, color = ComposeColor(0xFFB8B8B8))
                 } else {
                     Text(error, fontSize = 15.sp, color = SafinaInk, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(10.dp))
@@ -741,6 +772,7 @@ fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
             UndoBar("Video reported and hidden", onUndo = { webState.undoable?.let { webState.showAgain(it.videoId) } })
         }
     }
+    if (!visible) return
     if (webState.menuOpen) MediaMenu(webState)
     if (webState.reportedOpen) ReportedVideosMenu(webState)
 }

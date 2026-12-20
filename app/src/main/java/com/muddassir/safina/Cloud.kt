@@ -183,9 +183,11 @@ object Api {
         )
     }
 
-    suspend fun checkChannel(name: String, token: String): Boolean = withColdStartRetry {
+    /** Null when [name] is free, otherwise why it can't be used. */
+    suspend fun channelProblem(name: String, token: String): String? = withColdStartRetry {
         val root = obj("GET", "/profile/channel/available?name=${Uri.encode(name)}", token = token)
-        root?.optBoolean("available", false) ?: false
+        if (root?.optBoolean("available", false) == true) null
+        else root?.optString("error").orEmpty().ifBlank { "That name is taken" }
     }
 
     suspend fun setChannel(name: String, token: String): RemoteProfile = withColdStartRetry {

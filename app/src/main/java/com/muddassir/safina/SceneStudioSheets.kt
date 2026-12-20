@@ -460,6 +460,7 @@ fun ChannelSheet(onDismiss: () -> Unit, onSaved: () -> Unit) {
     val current = CloudSession.profile?.channelName.orEmpty()
     var name by remember { mutableStateOf(current) }
     var available by remember { mutableStateOf<Boolean?>(null) }
+    var problem by remember { mutableStateOf("") }
     var checking by remember { mutableStateOf(false) }
     var saving by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -472,7 +473,8 @@ fun ChannelSheet(onDismiss: () -> Unit, onSaved: () -> Unit) {
         if (token == null || !CHANNEL_NAME_RE.matches(candidate)) return@LaunchedEffect
         checking = true
         delay(350)
-        available = runCatching { Api.checkChannel(candidate, token) }.getOrNull()
+        // Without an answer the name can still be saved; the server then decides.
+        available = runCatching { Api.channelProblem(candidate, token) }.map { problem = it.orEmpty(); it == null }.getOrNull()
         checking = false
     }
 
@@ -494,7 +496,7 @@ fun ChannelSheet(onDismiss: () -> Unit, onSaved: () -> Unit) {
                 color = Color(0xFFB06A5C)
             )
             available == true -> Text("Available", fontSize = 11.5.sp, color = SafinaAccent)
-            available == false -> Text("That name is taken", fontSize = 11.5.sp, color = Color(0xFFB06A5C))
+            available == false -> Text(problem, fontSize = 11.5.sp, color = Color(0xFFB06A5C))
         }
         Spacer(Modifier.height(16.dp))
         PrimaryButton(if (saving) "Saving…" else "Save channel name", enabled = canSave) {
