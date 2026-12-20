@@ -19,11 +19,17 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
+import androidx.compose.ui.graphics.Color
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.filled.Close
@@ -352,16 +358,25 @@ private fun LibraryScreen(
             }
         }
         if (admin != null) AdminDraftBar(admin)
+        val shown = remember(collections, canEdit) { collections.orEmpty().filter { canEdit || it.showOnRead } }
+        val ids = remember(shown) { shown.map { it.id } }
+        val listState = rememberLazyListState()
+        val reorder = rememberDragReorder(listState, ids)
         LazyColumn(
             Modifier.fillMaxSize(),
+            state = listState,
             contentPadding = PaddingValues(
                 start = 20.dp, end = 20.dp, top = 8.dp, bottom = LocalBottomBarSpace.current + 16.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item(key = "quran") { CategoryCard("Quran", "The Noble Quran", "", "", onOpenQuran) }
-            items(collections.orEmpty().filter { canEdit || it.showOnRead }, key = { it.id }) { collection ->
-                Column {
+            item(key = "quran") { CategoryCard("Quran", "The Noble Quran", "", "", onClick = onOpenQuran) }
+            items(reorder.arrange(shown) { it.id }, key = { it.id }) { collection ->
+                Column(
+                    draggableCard(reorder, collection.id, ids, enabled = canEdit) { from, to ->
+                        admin?.moveCategory(collection.id, to - from)
+                    }
+                ) {
                     CategoryCard(
                         collection.title,
                         collection.description.ifBlank {
@@ -372,8 +387,11 @@ private fun LibraryScreen(
                             }
                         },
                         collection.icon,
-                        collection.accent
-                    ) { onOpenCategory(collection) }
+                        collection.accent,
+                        onClick = { onOpenCategory(collection) },
+                        onEdit = if (canEdit) ({ editing = collection }) else null,
+                        onDelete = if (canEdit && !collection.isSystem) ({ deleting = collection }) else null
+                    )
                     if (canEdit) {
                         if (!collection.showOnRead) {
                             Text(
@@ -382,17 +400,6 @@ private fun LibraryScreen(
                                 color = SafinaMuted,
                                 modifier = Modifier.padding(start = 6.dp, top = 6.dp)
                             )
-                        }
-                        Row(
-                            Modifier.fillMaxWidth().padding(top = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            AdminActionButton("Edit", { editing = collection }, Modifier.weight(1f))
-                            AdminActionButton("Up", { admin!!.moveCategory(collection.id, -1) }, Modifier.weight(1f))
-                            AdminActionButton("Down", { admin!!.moveCategory(collection.id, 1) }, Modifier.weight(1f))
-                            if (!collection.isSystem) {
-                                AdminActionButton("Delete", { deleting = collection }, Modifier.weight(1f))
-                            }
                         }
                     }
                 }
@@ -432,14 +439,22 @@ private fun LibraryScreen(
 }
 
 @Composable
-private fun CategoryCard(title: String, subtitle: String, icon: String, accent: String, onClick: () -> Unit) {
+private fun CategoryCard(
+    title: String,
+    subtitle: String,
+    icon: String,
+    accent: String,
+    onClick: () -> Unit,
+    onEdit: (() -> Unit)? = null,
+    onDelete: (() -> Unit)? = null
+) {
     Row(
         Modifier
             .fillMaxWidth()
             .height(180.dp)
             .glass(RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
-            .padding(horizontal = 24.dp, vertical = 18.dp),
+            .padding(start = 24.dp, end = if (onEdit != null) 12.dp else 24.dp, top = 18.dp, bottom = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -467,6 +482,25 @@ private fun CategoryCard(title: String, subtitle: String, icon: String, accent: 
             }
         }
         CategoryBadge(icon, accent, 56)
+        if (onEdit != null) {
+            Spacer(Modifier.width(8.dp))
+            var open by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { open = true }) {
+                    Icon(Icons.Filled.MoreVert, contentDescription = "Manage $title", tint = SafinaInk)
+                }
+                DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SafinaSurface) {
+                    DropdownMenuItem(
+                        text = { Text("Edit", fontSize = 13.5.sp) },
+                        onClick = { open = false; onEdit() }
+                    )
+                    if (onDelete != null) DropdownMenuItem(
+                        text = { Text("Delete", fontSize = 13.5.sp, color = Color(0xFFB06A5C)) },
+                        onClick = { open = false; onDelete() }
+                    )
+                }
+            }
+        }
     }
 }
 

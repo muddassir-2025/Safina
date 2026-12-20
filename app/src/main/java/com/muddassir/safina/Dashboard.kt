@@ -12,8 +12,8 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -27,13 +27,14 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.DropdownMenu
@@ -43,10 +44,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -62,20 +61,15 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.zIndex
 import com.muddassir.safina.quran.ui.QuranCollapsedCard
 import com.muddassir.safina.quran.ui.QuranExpandedOverlay
 import com.muddassir.safina.quran.ui.rememberQuranHubState
-import kotlin.math.roundToInt
 
 private val CardHeight = 172.dp
 private val CardGap = 12.dp
@@ -454,11 +448,8 @@ internal fun ReorderableCardList(
     onReorder: (Int, Int) -> Unit
 ) {
     val listState = rememberLazyListState()
-    var draggingId by remember { mutableStateOf<String?>(null) }
-    var dragOffset by remember { mutableFloatStateOf(0f) }
-    val latestCards = rememberUpdatedState(cards)
-    val density = LocalDensity.current
-    val extentPx = with(density) { (CardHeight + CardGap).toPx() }
+    val ids = remember(cards) { cards.map { it.id } }
+    val reorder = rememberDragReorder(listState, ids)
 
     LazyColumn(
         state = listState,
@@ -473,58 +464,18 @@ internal fun ReorderableCardList(
                 Box(Modifier.padding(top = 2.dp, bottom = 2.dp)) { card() }
             }
         }
-        itemsIndexed(cards, key = { _, z -> z.id }) { index, z ->
-            val isDragged = draggingId == z.id
+        items(reorder.arrange(cards) { it.id }, key = { it.id }) { z ->
             val count = counts[z.id] ?: z.count
             ZikrCard(
                 zikr = z,
                 count = count,
                 sceneName = sceneTitle(z.sceneId, uploaded),
                 thumbVersion = thumbVersion,
-                isDragged = isDragged,
+                isDragged = reorder.dragging == z.id,
                 onOpen = { onOpen(z) },
                 onEdit = { onEdit(z) },
-                onDelete = { onDelete(z) },                modifier = Modifier
-                    .zIndex(if (isDragged) 1f else 0f)
-                    .graphicsLayer {
-                        translationY = if (isDragged) dragOffset else 0f
-                        scaleX = if (isDragged) 1.015f else 1f
-                        scaleY = if (isDragged) 1.015f else 1f
-                    }
-                    .then(if (isDragged) Modifier else Modifier.animateItem())
-                    .then(
-                        if (!draggable) Modifier else Modifier.pointerInput(z.id, draggable) {
-                            detectDragGesturesAfterLongPress(
-                                onDragStart = {
-                                    draggingId = z.id
-                                    dragOffset = 0f
-                                },
-                                onDragEnd = {
-                                    draggingId = null
-                                    dragOffset = 0f
-                                },
-                                onDragCancel = {
-                                    draggingId = null
-                                    dragOffset = 0f
-                                },
-                                onDrag = { change, amount ->
-                                    change.consume()
-                                    dragOffset += amount.y
-                                    val current = latestCards.value
-                                    val from = current.indexOfFirst { it.id == draggingId }
-                                    if (from < 0) return@detectDragGesturesAfterLongPress
-                                    val shift = (dragOffset / extentPx).roundToInt()
-                                    if (shift != 0) {
-                                        val to = (from + shift).coerceIn(0, current.lastIndex)
-                                        if (to != from) {
-                                            onReorder(from, to)
-                                            dragOffset -= (to - from) * extentPx
-                                        }
-                                    }
-                                }
-                            )
-                        }
-                    )
+                onDelete = { onDelete(z) },
+                modifier = draggableCard(reorder, z.id, ids, enabled = draggable, onMove = onReorder)
             )
         }
     }
@@ -556,7 +507,7 @@ private fun ZikrCard(
                 ambientColor = Color(0xFF121712), spotColor = Color(0xFF121712)
             )
             .glass(RoundedCornerShape(24.dp))
-            .combinedClickable(onClick = onOpen, onLongClick = {})
+            .clickable(onClick = onOpen)
     ) {
         SceneThumb(
             sceneId = zikr.sceneId,
@@ -635,18 +586,7 @@ private fun ZikrCard(
         }
 
         Box(Modifier.align(Alignment.TopEnd).padding(10.dp)) {
-            Box(
-                Modifier
-                    .size(32.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF0B100C).copy(alpha = 0.35f))
-                    .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
-                    .combinedClickable(
-                        onClick = { menuOpen = true },
-                        onLongClick = { menuOpen = true }
-                    ),
-                contentAlignment = Alignment.Center
-            ) { MoreGlyph(Color(0xFFFDFBF3), 18.dp) }
+            CardIcon({ menuOpen = true }) { MoreGlyph(Color(0xFFFDFBF3), 18.dp) }
             DropdownMenu(
                 expanded = menuOpen,
                 onDismissRequest = { menuOpen = false },
@@ -663,4 +603,18 @@ private fun ZikrCard(
             }
         }
     }
+}
+
+/** A round button readable on any scene picture. */
+@Composable
+private fun CardIcon(onClick: () -> Unit, content: @Composable () -> Unit) {
+    Box(
+        Modifier
+            .size(34.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF0B100C).copy(alpha = 0.35f))
+            .border(1.dp, Color.White.copy(alpha = 0.26f), CircleShape)
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) { content() }
 }

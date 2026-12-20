@@ -18,11 +18,14 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
+import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.StarBorder
@@ -171,16 +174,25 @@ internal fun CategoryScreen(
                             else -> "Nothing has been published here yet."
                         }
                     )
-                } else CardList {
-                    itemsIndexed(visible, key = { _, doc -> doc.id }) { _, doc ->
-                        SubCardRow(
-                            number = documents.indexOf(doc) + 1,
-                            doc = doc,
-                            bookmarked = doc.id in docBookmarks,
-                            onToggleBookmark = { toggle(doc) },
-                            actions = actions,
-                            onClick = { onOpenDocument(doc) }
-                        )
+                } else {
+                    val ids = remember(visible) { visible.map { it.id } }
+                    val listState = rememberLazyListState()
+                    val reorder = rememberDragReorder(listState, ids)
+                    CardList(listState) {
+                        items(reorder.arrange(visible) { it.id }, key = { it.id }) { doc ->
+                            SubCardRow(
+                                number = documents.indexOf(doc) + 1,
+                                doc = doc,
+                                bookmarked = doc.id in docBookmarks,
+                                onToggleBookmark = { toggle(doc) },
+                                actions = actions,
+                                // A filtered list hides pages, so its positions aren't the real ones.
+                                modifier = draggableCard(
+                                    reorder, doc.id, ids, enabled = actions != null && needle.isEmpty()
+                                ) { from, to -> actions?.onMove?.invoke(doc, to - from) },
+                                onClick = { onOpenDocument(doc) }
+                            )
+                        }
                     }
                 }
             }
@@ -255,9 +267,10 @@ internal fun snippetAround(text: String, query: String): String {
 }
 
 @Composable
-private fun CardList(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun CardList(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
     LazyColumn(
         Modifier.fillMaxSize(),
+        state = state,
         contentPadding = PaddingValues(
             start = 20.dp, end = 20.dp, top = 4.dp, bottom = LocalBottomBarSpace.current + 16.dp
         ),
@@ -289,10 +302,11 @@ private fun SubCardRow(
     bookmarked: Boolean,
     onToggleBookmark: () -> Unit,
     actions: SubCardActions?,
+    modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
     Row(
-        Modifier
+        modifier
             .fillMaxWidth()
             .glass(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
@@ -358,8 +372,6 @@ private fun SubCardMenu(doc: DisplayDoc, actions: SubCardActions) {
             )
             Entry("Edit") { actions.onEdit(doc) }
             Entry("Replace with file") { actions.onReplace(doc) }
-            Entry("Move up") { actions.onMove(doc, -1) }
-            Entry("Move down") { actions.onMove(doc, 1) }
             Entry("Move to category") { actions.onMoveTo(doc) }
             Entry("Delete") { confirmDelete = true }
         }
