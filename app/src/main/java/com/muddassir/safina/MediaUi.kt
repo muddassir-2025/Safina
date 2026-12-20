@@ -94,7 +94,9 @@ internal data class MediaRules(
     /** Text and picture posts of channels. */
     val posts: Boolean = true,
     /** The user's own history, playlists and saved videos. */
-    val library: Boolean = true
+    val library: Boolean = true,
+    /** Leaves out the channels hidden for everyone. */
+    val protection: Boolean = true
 )
 
 /**
@@ -210,7 +212,7 @@ class MediaWebState(private val context: Context) {
             MediaRules(
                 prefs.getBoolean("search", it.search), prefs.getBoolean("home", it.home),
                 prefs.getBoolean("shorts", it.shorts), prefs.getBoolean("posts", it.posts),
-                prefs.getBoolean("library", it.library)
+                prefs.getBoolean("library", it.library), prefs.getBoolean("protection", it.protection)
             )
         }
     )
@@ -222,7 +224,7 @@ class MediaWebState(private val context: Context) {
         rules = next
         prefs.edit().putBoolean("search", next.search).putBoolean("home", next.home)
             .putBoolean("shorts", next.shorts).putBoolean("posts", next.posts)
-            .putBoolean("library", next.library).apply()
+            .putBoolean("library", next.library).putBoolean("protection", next.protection).apply()
         val view = webView ?: return
         if (safeMediaUrl(currentUrl, next) == null) view.loadUrl(SUBSCRIPTIONS_URL) else applyRules(view)
     }
@@ -244,7 +246,8 @@ class MediaWebState(private val context: Context) {
     private fun applyRules(view: WebView) {
         val r = rules
         view.evaluateJavascript(
-            "window.__safinaRules={search:${r.search},home:${r.home},shorts:${r.shorts},posts:${r.posts},library:${r.library}};$pageScript",
+            "window.__safinaRules={search:${r.search},home:${r.home},shorts:${r.shorts},posts:${r.posts},library:${r.library}};" +
+                "window.__safinaGone=${protection.script(r.protection)};$pageScript",
             null
         )
     }
@@ -303,6 +306,7 @@ class MediaWebState(private val context: Context) {
             }
         }
         scope.launch { thumbnails.prepare() }
+        refreshProtection()
         view.setBackgroundColor(if (dark) 0xFF0F0F0F.toInt() else Color.WHITE)
         view.settings.apply {
             javaScriptEnabled = true
@@ -471,6 +475,7 @@ class MediaWebState(private val context: Context) {
     /** Called when the Media destination is selected again. */
     fun onMediaShown() {
         if (error != null) retry()
+        refreshProtection()
     }
 
     fun retry() {
@@ -512,10 +517,33 @@ class MediaWebState(private val context: Context) {
     /** page.js asks about one picture; the answer is its score, or -1 when it couldn't be checked. */
     private fun answerThumbnail(request: String, reply: JavaScriptReplyProxy) {
         val json = runCatching { JSONObject(request) }.getOrNull() ?: return
+        json.optJSONObject("report")?.let {
+            report(it)
+            return
+        }
         val key = json.optString("key")
         scope.launch {
             val score = thumbnails.score(key, json.optString("url"), json.optBoolean("short")) ?: -1f
             runCatching { reply.postMessage(JSONObject().put("key", key).put("score", score.toDouble()).toString()) }
+        }
+    }
+
+    private val protection by lazy { MediaProtection(context) }
+
+    private fun report(json: JSONObject) {
+        val report = VideoReport.from(json) ?: return
+        // Gone for this user at once, whatever others report.
+        protection.hideVideo(report.videoId)
+        scope.launch {
+            val sent = runCatching { protection.send(report) }.isSuccess
+            toast(context, if (sent) "Thank you. The video was reported and hidden." else "The video is hidden, but the report couldn't be sent.")
+        }
+    }
+
+    private fun refreshProtection() {
+        scope.launch {
+            val changed = runCatching { protection.refresh() }.getOrDefault(false)
+            if (changed) webView?.let { applyRules(it) }
         }
     }
 
@@ -687,6 +715,9 @@ private fun MediaMenu(state: MediaWebState) {
             }
             SettingsToggleRow("Library", "Your history, playlists and saved videos", rules.library) {
                 state.changeRules(rules.copy(library = !rules.library))
+            }
+            SettingsToggleRow("Global protection", "Also leave out channels that Safina protects everyone from", rules.protection) {
+                state.changeRules(rules.copy(protection = !rules.protection))
             }
             MenuHeading("Account")
             MenuLink("Switch account and YouTube settings") { state.open(SETTINGS_URL) }

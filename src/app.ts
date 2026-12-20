@@ -28,6 +28,7 @@ import {
 } from "./auth.js";
 import { storage } from "./storage.js";
 import { ContentError, registerContentRoutes } from "./content.js";
+import { registerMediaRoutes } from "./media.js";
 import { rateLimit, userKey } from "./rate.js";
 import {
   channelError,
@@ -1151,6 +1152,9 @@ app.get("/admin/audit-log", async (c) => {
 
 /* ---------------- reading library content (public + admin draft/publish) ---------------- */
 registerContentRoutes(app);
+
+/* ---------------- reported YouTube channels (reports + admin decisions) ---------------- */
+registerMediaRoutes(app);
 
 export const limits = { maxTitleLength: MAX_TITLE_LENGTH, maxHtmlBytes: 1024 * 1024 };
 export default app;

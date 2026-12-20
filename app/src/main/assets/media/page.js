@@ -1,5 +1,6 @@
 /* Runs inside YouTube's pages in the Media tab. The app sets window.__safinaRules first:
-   { search, home, shorts, posts, library }, all booleans. Running it again only re-applies the rules. */
+   { search, home, shorts, posts, library }, all booleans, and window.__safinaGone:
+   { channels, videos } that must not appear. Running it again only re-applies the rules. */
 (function () {
   if (window.__safinaSync) { window.__safinaSync(); return; }
 
@@ -66,6 +67,11 @@
     @media (prefers-color-scheme: dark) { #safina-cover { background: #0f0f0f; color: #f1f1f1; } }
     html.safina-covered #safina-cover { display: block; }
     html.safina-checking #video-preview-portal { visibility: hidden !important; }
+    #safina-report { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 12px; border: 0; background: none;
+      color: inherit; font: 400 16px/22px Roboto, sans-serif; text-align: start; }
+    #safina-report svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
+    /* YouTube measured the menu before this row was added */
+    .ytSpecBottomSheetLayoutContentWrapper:has(#safina-report) { max-height: 60vh !important; }
     .safina-icon { width: 40px; height: 48px; padding: 12px 8px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
     .safina-icon.on, #safina-gear { opacity: 1; }
     .safina-icon svg { width: 24px; height: 24px; display: block; fill: currentColor; }
@@ -183,7 +189,7 @@
   var CARDS = 'ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-media-item, ' +
     'ytm-video-card-renderer, ytm-shorts-lockup-view-model, yt-lockup-view-model, ytm-playlist-video-renderer, ' +
     'ytm-playlist-panel-video-renderer, ytm-playlist-card-renderer, ytm-compact-playlist-renderer, ytm-compact-channel-renderer, ' +
-    'ytm-channel-renderer, ytm-backstage-post-thread-renderer, ytm-post-renderer, ytm-compact-radio-renderer, ' +
+    'ytm-channel-renderer, ytm-channel-list-item-renderer, ytm-channel-list-sub-menu-avatar-renderer, ytm-backstage-post-thread-renderer, ytm-post-renderer, ytm-compact-radio-renderer, ' +
     'yt-searchbox [role="option"], yt-searchbox [class*="uggestion"] li, ytm-search-suggestions li';
   var explicit = window.__safinaExplicit || function () { return false; };
   var checked = new WeakMap();
@@ -202,14 +208,19 @@
   /* Pictures: the app scores each thumbnail from 0 (fine) to 1 (explicit). */
 
   var HIDE = 0.4, DOUBTFUL = 0.2, AT_ONCE = 6;
+  // A channel's picture decides about the channel, and when it is very clear also about its videos.
+  var HIDE_CHANNEL = 0.5, HIDE_ITS_VIDEOS = 0.8;
+  var PICTURES = 'img[src*="//i"][src*=".ytimg.com/"], img[src*="//yt3."], ytm-backstage-image-renderer img';
   var suspicious = window.__safinaSuspicious || function () { return false; };
   var scores = new Map(), asked = new Map(), waiting = 0;
 
   function thumbnail(id, short) {
-    return { key: id + (short ? 's' : ''), url: 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg', short: short };
+    return { id: id, key: id + (short ? 's' : ''), url: 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg', short: short };
   }
   function thumbnailOf(img) {
-    var src = img.getAttribute('src') || '';
+    var src = img.getAttribute('src') ? img.src : '';
+    var icon = src.match(/^(https:\/\/yt3\.[^=]+)=s\d+-c/);
+    if (icon) return { key: icon[1], url: icon[1] + '=s240-c-k-c0x00ffffff-no-rj', short: false, icon: true };
     var m = src.match(/ytimg\.com\/\w+\/([\w-]{11})\/([^?]+)/);
     // Playlist covers and pictures in posts
     if (!m) return /^https:/.test(src) ? { key: src, url: src, short: false } : null;
@@ -224,6 +235,36 @@
     if (!m || (m[1] === '/shorts/' && !(rules().shorts && isOwnList(location.pathname)))) return null;
     return thumbnail(m[2], m[1] === '/shorts/');
   }
+
+  /* Channels hidden for everyone, and videos this user reported. */
+  function channelKey(href) {
+    var m = String(href || '').replace(/^(https?:)?\/\/(www\.|m\.)?youtube\.com/, '').match(/^\/(?:channel\/(UC[\w-]{22})|(@[^\/?#]+))/);
+    if (!m) return null;
+    if (m[1]) return m[1];
+    try { return decodeURIComponent(m[2]).toLowerCase(); } catch (e) { return null; }
+  }
+  var gone = { channels: new Set(), videos: new Set() }, goneFrom = null;
+  function loadGone() {
+    if (window.__safinaGone === goneFrom) return;
+    goneFrom = window.__safinaGone;
+    gone = { channels: new Set(goneFrom.channels), videos: new Set(goneFrom.videos) };
+  }
+  function isGone(card) {
+    if (gone.channels.size && [].some.call(card.querySelectorAll('a[href*="/@"], a[href*="/channel/"]'), function (a) {
+      return gone.channels.has(channelKey(a.getAttribute('href')));
+    })) return true;
+    return gone.videos.size && [].some.call(card.querySelectorAll('a[href*="/watch?"], a[href*="/shorts/"]'), function (a) {
+      var m = a.getAttribute('href').match(/(?:\/shorts\/|[?&]v=)([\w-]{11})/);
+      return m && gone.videos.has(m[1]);
+    });
+  }
+  /** The channels of the open page: a channel itself, or the one a video belongs to. */
+  function pageChannels() {
+    var own = channelKey(location.pathname), picture = current();
+    var video = picture && (window.__safinaVideos || {})[picture.id];
+    return (own ? [own] : video ? video.channels.map(channelKey) : []).filter(Boolean);
+  }
+
   function isBad(score, text) { return score >= HIDE || (score >= DOUBTFUL && suspicious(text)); }
 
   function ask(wanted) {
@@ -232,6 +273,7 @@
     wanted.forEach(function (w) {
       var box = w.element ? w.element.getBoundingClientRect() : { top: 0, bottom: 0 };
       w.distance = box.top > innerHeight ? box.top - innerHeight : box.bottom < 0 ? 400 - box.bottom : 0;
+      if (w.icon) w.distance += 500;
     });
     wanted.sort(function (a, b) { return a.distance - b.distance; });
     wanted.some(function (w) {
@@ -282,7 +324,7 @@
 
   function checkThumbnails() {
     var wanted = [], badCards = new Set(), ok = [];
-    document.querySelectorAll('img[src*="//i"][src*=".ytimg.com/"], ytm-backstage-image-renderer img').forEach(function (img) {
+    document.querySelectorAll(PICTURES).forEach(function (img) {
       var picture = thumbnailOf(img);
       if (!picture) return;
       var score = scores.get(picture.key), card = img.closest(CARDS);
@@ -291,7 +333,11 @@
         img.removeAttribute('data-safina-ok');
         picture.element = img;
         wanted.push(picture);
-        wait(img, true);
+        if (!picture.icon) wait(img, true);
+      } else if (picture.icon && score < HIDE_CHANNEL) ok.push(img);
+      else if (picture.icon) {
+        img.removeAttribute('data-safina-ok');
+        if (card && (score >= HIDE_ITS_VIDEOS || !linkedThumbnail(card))) badCards.add(card);
       } else if (isBad(score, card ? card.textContent : document.title)) {
         img.removeAttribute('data-safina-ok');
         wait(img, false);
@@ -301,6 +347,7 @@
     // Cards whose picture hasn't started loading are judged ahead of the user's scrolling.
     document.querySelectorAll(CARDS).forEach(function (card) {
       if (badCards.has(card) || card.parentElement.closest(CARDS)) return;
+      if (isGone(card)) { badCards.add(card); return; }
       var picture = linkedThumbnail(card);
       if (!picture) return;
       if (!scores.has(picture.key)) { picture.element = card; wanted.push(picture); }
@@ -312,7 +359,7 @@
     badCards.forEach(function (card) { card.setAttribute('data-safina-bad', ''); });
     var hold = judgeSearch();
     ok.forEach(function (img) {
-      if (hold) { wait(img, true); return; }
+      if (hold) { if (!thumbnailOf(img).icon) wait(img, true); return; }
       if (!img.hasAttribute('data-safina-ok')) img.setAttribute('data-safina-ok', '');
       wait(img, false);
     });
@@ -339,6 +386,7 @@
   /** Why the open page must not be shown, or null. */
   function refusal() {
     var query = new URLSearchParams(location.search);
+    if (pageChannels().some(function (key) { return gone.channels.has(key); })) return 'Nothing to show here';
     if (/^\/results|\/search$/.test(location.pathname)) {
       return search.refused && /^\/results/.test(location.pathname) ||
         explicit(query.get('search_query') || query.get('query'), true) ? 'No results found' : null;
@@ -346,6 +394,7 @@
     var id = location.pathname === '/watch' ? query.get('v') : shortId(location.pathname);
     var video = id && (window.__safinaVideos || {})[id];
     var bad = explicit(document.title), picture = current();
+    if (id && gone.videos.has(id)) return 'This video is hidden';
     if (picture && scores.has(picture.key)) bad = bad || isBad(scores.get(picture.key), document.title);
     if (video) {
       var hashtags = (video.description.match(/#[^\s#]+/g) || []);
@@ -368,7 +417,59 @@
     document.querySelectorAll('video').forEach(function (v) { v.muted = true; if (!v.paused) v.pause(); });
   }
 
-  function scan() { hideExplicit(); checkThumbnails(); guard(); }
+  /* ---------------- "Report to Safina" in a video's three-dot menu ---------------- */
+
+  var FLAG = 'M6 2a1 1 0 0 0-1 1v18a1 1 0 1 0 2 0v-6h11.4a1 1 0 0 0 .86-1.5L16.7 9l2.56-4.5A1 1 0 0 0 18.4 3H7a1 1 0 0 0-1-1zm1 3h9.7l-1.8 3.5a1 1 0 0 0 0 1L16.7 13H7z';
+  var reporting = null;
+  function rememberVideo(target) {
+    if (!target.closest('button') || target.closest('bottom-sheet-container')) return;
+    var card = target.closest(CARDS), picture, page = pageChannels()[0] || null;
+    while (card && card.parentElement.closest(CARDS)) card = card.parentElement.closest(CARDS);
+    reporting = null;
+    if (card) {
+      var link = card.querySelector('a[href*="/@"], a[href*="/channel/"]'), title = card.querySelector('h3, h4');
+      picture = linkedThumbnail(card);
+      if (picture) reporting = {
+        videoId: picture.id, short: picture.short, title: title ? title.textContent.trim() : '',
+        channel: link ? channelKey(link.getAttribute('href')) : page, at: Date.now()
+      };
+    } else if (current() && !target.closest('.html5-video-player')) {
+      picture = current();
+      var video = (window.__safinaVideos || {})[picture.id] || {};
+      reporting = { videoId: picture.id, short: picture.short, title: video.title || document.title, channel: page, channelName: video.author, at: Date.now() };
+    }
+  }
+  function closeSheet(sheet) {
+    var box = sheet.closest('bottom-sheet-container');
+    var close = box && box.querySelector(':scope > .close-button, ytw-scrim');
+    if (close) close.click();
+  }
+  function addReportRow() {
+    if (!window.safinaThumbs || !reporting || Date.now() - reporting.at > 5000) return;
+    var sheet = [].filter.call(document.querySelectorAll('.ytSpecBottomSheetLayoutBottomSheetContent'), function (s) { return s.offsetHeight > 20; })[0];
+    if (!sheet || sheet.querySelector('#safina-report')) return;
+    var about = reporting, svgNs = 'http://www.w3.org/2000/svg', row = document.createElement('button');
+    row.id = 'safina-report';
+    var svg = document.createElementNS(svgNs, 'svg'), path = document.createElementNS(svgNs, 'path');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    path.setAttribute('d', FLAG);
+    path.setAttribute('fill-rule', 'evenodd');
+    svg.appendChild(path);
+    row.appendChild(svg);
+    row.appendChild(document.createTextNode('Report to Safina'));
+    row.addEventListener('click', function (e) {
+      e.stopPropagation();
+      reporting = null;
+      delete about.at;
+      window.safinaThumbs.postMessage(JSON.stringify({ report: about }));
+      gone.videos.add(about.videoId);
+      closeSheet(sheet);
+      schedule();
+    });
+    sheet.appendChild(row);
+  }
+
+  function scan() { loadGone(); hideExplicit(); checkThumbnails(); addReportRow(); checkThumbnails(); guard(); }
   // New cards are handled before they are drawn; a busy page is then left alone for a moment.
   var queued = false, last = 0;
   function schedule() {
@@ -391,6 +492,7 @@
     setTimeout(addIcons, 60);
     var target = e.target && e.target.closest ? e.target : null;
     if (!target) return;
+    rememberVideo(target);
     function stop() { e.preventDefault(); e.stopImmediatePropagation(); }
     if (target.closest('#safina-gear')) { stop(); location.href = 'safina://media'; return; }
     var goTo = target.closest('#safina-home') ? '/'

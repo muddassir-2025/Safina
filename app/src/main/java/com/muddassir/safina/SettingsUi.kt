@@ -64,6 +64,7 @@ fun SettingsScreen(
     developerMode: Boolean,
     onToggleDeveloperMode: () -> Unit,
     onOpenAdminDashboard: () -> Unit,
+    onOpenProtection: () -> Unit,
     onSignIn: () -> Unit,
     onProfile: () -> Unit,
     onDismiss: () -> Unit
@@ -289,6 +290,13 @@ fun SettingsScreen(
                             subtitle = "Scenes, users and reports",
                             action = "Open",
                             onClick = onOpenAdminDashboard
+                        )
+                        Divider()
+                        SettingsActionRow(
+                            title = "Global protection",
+                            subtitle = "Reported YouTube channels",
+                            action = "Open",
+                            onClick = onOpenProtection
                         )
                     }
                 }

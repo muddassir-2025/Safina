@@ -1,5 +1,6 @@
 import {
   boolean,
+  index,
   integer,
   jsonb,
   pgTable,
@@ -210,4 +211,45 @@ export const auditLog = pgTable("audit_log", {
   actor: text("actor").notNull().default("admin"),
   meta: jsonb("meta"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+/* ------------------------------------------------------------------ */
+/* Media protection: YouTube channels reported from the app            */
+/* ------------------------------------------------------------------ */
+
+export const mediaChannels = pgTable("media_channels", {
+  /** "@handle" in lower case, or the "UC…" id of a channel without a handle. */
+  key: text("key").primaryKey(),
+  name: text("name").notNull().default(""),
+  /** requested | blocked | allowed */
+  status: text("status").notNull().default("requested"),
+  reason: text("reason").notNull().default(""),
+  decidedAt: timestamp("decided_at", { withTimezone: true }),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
+export const mediaReports = pgTable(
+  "media_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    channelKey: text("channel_key")
+      .notNull()
+      .references(() => mediaChannels.key, { onDelete: "cascade" }),
+    videoId: text("video_id").notNull(),
+    title: text("title").notNull().default(""),
+    short: boolean("short").notNull().default(false),
+    /** Hash of a random number made by the app; never an account. */
+    reporter: text("reporter").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({
+    onceIdx: uniqueIndex("media_reports_once_idx").on(t.reporter, t.videoId),
+    channelIdx: index("media_reports_channel_idx").on(t.channelKey),
+  })
+);
+
+/** Single row: more reports than this hide a channel until an admin decides. */
+export const mediaSettings = pgTable("media_settings", {
+  id: text("id").primaryKey(),
+  reportLimit: integer("report_limit").notNull().default(5),
 });

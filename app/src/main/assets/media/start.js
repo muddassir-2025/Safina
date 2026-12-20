@@ -1,4 +1,4 @@
-/* Runs before YouTube's own scripts removes ads from the data its player receives, and keeps
+/* Runs before YouTube's own scripts: removes ads from the data its player receives, and keeps
    what the uploader said about each video for page.js. */
 (function () {
   if (window.__safinaNoAds) return;
@@ -13,7 +13,9 @@
       title: details.title || '',
       tags: details.keywords || [],
       description: details.shortDescription || '',
-      unsafe: about.isFamilySafe === false
+      unsafe: about.isFamilySafe === false,
+      channels: [about.ownerProfileUrl, details.channelId && '/channel/' + details.channelId],
+      author: details.author || ''
     };
   }
   function prune(data) {
@@ -37,10 +39,10 @@
     set: function (value) { first = prune(value); }
   });
 
-  /* Thumbnails stay blurred until page.js hears from the app that they are fine. */
+  /* Thumbnails and channel pictures stay blurred until page.js hears from the app that they are fine. */
   var style = document.createElement('style');
   style.textContent = `
-    img[src*="//i"][src*=".ytimg.com/"]:not([data-safina-ok]), ytm-backstage-image-renderer img:not([data-safina-ok]) {
+    img[src*="//i"][src*=".ytimg.com/"]:not([data-safina-ok]), img[src*="//yt3."]:not([data-safina-ok]), ytm-backstage-image-renderer img:not([data-safina-ok]) {
       filter: blur(22px) !important; clip-path: inset(0); }
     img[data-safina-ok] { transition: filter .28s ease-out; }
     .safina-wait { overflow: hidden !important; }

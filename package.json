@@ -9,6 +9,7 @@
                     "db:generate":  "drizzle-kit generate",
                     "db:migrate":  "node --env-file=.env.local --import tsx src/db/migrate.ts",
                     "test:parser": "node --import tsx scripts/content-parser-check.ts",
+    "test:media":  "node --env-file=.env.local --import tsx scripts/media-check.ts",
     "test:content":  "node --env-file=.env.local --import tsx scripts/content-check.ts"
                 },
     "dependencies":  {

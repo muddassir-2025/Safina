@@ -50,6 +50,13 @@
       "when": 1797693474360,
       "tag": "0006_content_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1797779874360,
+      "tag": "0007_media_protection",
+      "breakpoints": true
     }
   ]
 }

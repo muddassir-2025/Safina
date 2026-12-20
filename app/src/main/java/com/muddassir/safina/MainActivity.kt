@@ -199,6 +199,7 @@ fun ZikrApp() {
     var profileOpen by remember { mutableStateOf(false) }
     var channelSheetOpen by remember { mutableStateOf(false) }
     var adminDashboardOpen by remember { mutableStateOf(false) }
+    var protectionOpen by remember { mutableStateOf(false) }
 
     // After a Google sign-in, ask for the channel name once.
     LaunchedEffect(CloudSession.token) {
@@ -684,6 +685,10 @@ fun ZikrApp() {
             )
         }
 
+        if (protectionOpen) {
+            ProtectionAdminScreen(onClose = { protectionOpen = false })
+        }
+
         if (adminDashboardOpen) {
             AdminDashboardSheet(onDismiss = { adminDashboardOpen = false })
         }
@@ -745,6 +750,10 @@ fun ZikrApp() {
                 onOpenAdminDashboard = {
                     settingsOpen = false
                     adminDashboardOpen = true
+                },
+                onOpenProtection = {
+                    settingsOpen = false
+                    protectionOpen = true
                 },
                 onSignIn = {
                     settingsOpen = false
