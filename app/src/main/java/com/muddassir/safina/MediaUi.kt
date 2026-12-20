@@ -512,6 +512,8 @@ fun MediaScreen(webState: MediaWebState, onExit: () -> Unit) {
             .fillMaxSize()
             .background(LocalSafinaPalette.current.backdropBottom)
             .statusBarsPadding()
+            // A web page can't pad its own list, so it ends above the floating bar.
+            .padding(bottom = LocalBottomBarSpace.current)
     ) {
         if (webViewReady) {
             key(webState.generation) {

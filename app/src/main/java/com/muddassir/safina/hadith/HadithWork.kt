@@ -22,13 +22,11 @@ import com.muddassir.safina.ContentRepository
 import com.muddassir.safina.MainActivity
 import com.muddassir.safina.R
 import com.muddassir.safina.hadith.widget.HadithReminderWidgetProvider
-import com.muddassir.safina.markdownToPlainText
 import java.util.concurrent.TimeUnit
 
 /**
- * Background worker that refreshes the Hadith reminder with a random published
- * Hadith document from the backend (`/content/random?collection=hadith`).
- * Fully offline-safe: on network failure the cached reminder is kept.
+ * Background worker that refreshes the Hadith reminder with a random Hadith from
+ * the library on this device, so it works offline.
  */
 class HadithReminderWorker(
     context: Context,
@@ -40,19 +38,21 @@ class HadithReminderWorker(
         if (!store.enabled) return Result.success()
         val repo = ContentRepository(applicationContext)
         return try {
-            val doc = repo.randomContent("hadith")
-            if (doc != null) {
-                val body = markdownToPlainText(doc.content).trim().ifBlank { doc.excerpt }.take(600)
-                store.saveCurrent(doc.id, doc.title, body)
+            repo.localTree() // Stores the bundled chapters if the app has not been opened yet.
+            val passage = repo.randomPassage("hadith")
+            if (passage != null) {
+                val title = "${passage.docTitle} · ${passage.label}"
+                val body = passage.plainText.take(600)
+                store.saveCurrent(passage.docId, title, body)
                 val mode = inputData.getInt(KEY_MODE, MODE_REFRESH)
                 if (mode == MODE_REFRESH) {
-                    HadithNotifier.notifyReminder(applicationContext, doc.title, body)
+                    HadithNotifier.notifyReminder(applicationContext, title, body)
                 }
             }
             HadithReminderWidgetProvider.refreshAllWidgets(applicationContext)
             Result.success()
         } catch (_: Exception) {
-            // Offline or backend unavailable: keep the previous cached reminder.
+            // Keep the previous reminder.
             HadithReminderWidgetProvider.refreshAllWidgets(applicationContext)
             Result.success()
         }

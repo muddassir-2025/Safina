@@ -480,7 +480,7 @@ internal fun ReorderableCardList(
         state = listState,
         modifier = Modifier.fillMaxSize(),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(
-            start = 24.dp, end = 24.dp, top = 2.dp, bottom = 28.dp
+            start = 24.dp, end = 24.dp, top = 2.dp, bottom = LocalBottomBarSpace.current + 16.dp
         ),
         verticalArrangement = Arrangement.spacedBy(CardGap)
     ) {

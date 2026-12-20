@@ -24,7 +24,9 @@ import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -38,7 +40,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
@@ -120,73 +125,50 @@ fun ZikrApp() {
     var quranExpanded by remember { mutableStateOf(false) }
     var quranBrowseOpen by remember { mutableStateOf(false) }
     var quranSettingsOpen by remember { mutableStateOf(false) }
-    var readCollectionRequest by remember { mutableStateOf<String?>(null) }
+    var readRequest by remember { mutableStateOf<ReadRequest?>(null) }
+    var readReturnTab by remember { mutableStateOf<AppTab?>(null) }
     var devModePref by remember { mutableStateOf(store.developerMode) }
     var lastUsedZikrId by remember { mutableStateOf(store.lastUsedZikrId) }
     val quranState = rememberQuranHubState()
     val contentRepo = remember { ContentRepository(context) }
     val mediaWeb = remember { MediaWebState(context) }
     DisposableEffect(Unit) { onDispose { mediaWeb.destroy() } }
-    var tree by remember { mutableStateOf(contentRepo.cachedTree()) }
-    var treeLoading by remember { mutableStateOf(false) }
-    var contentVersion by remember { mutableIntStateOf(0) }
-    var hadithWidget by remember { mutableStateOf<HomeWidget?>(null) }
-    var learnWidget by remember { mutableStateOf<HomeWidget?>(null) }
+    var tree by remember { mutableStateOf<ContentTree?>(null) }
+    var syncing by remember { mutableStateOf(false) }
+    /** The passage each Home card shows, and the library version it was picked from. */
+    var homePicks by remember { mutableStateOf<Pair<Int, Map<String, StoredPassage>>>(0 to emptyMap()) }
+    var homeCards by remember { mutableStateOf<List<HomeCard>>(emptyList()) }
 
-    fun widgetFromTree(slug: String): HomeWidget? {
-        val collection = tree?.collections?.firstOrNull { it.slug == slug } ?: return null
-        val docs = collection.categories.flatMap { category ->
-            category.documents.map { doc -> category.title to doc }
-        }
-        val (categoryTitle, doc) = docs.randomOrNull() ?: return null
-        val text = doc.excerpt.ifBlank { doc.title }
-        return HomeWidget(
-            text = text,
-            source = doc.title.ifBlank { categoryTitle.ifBlank { collection.title } }
-        )
-    }
-
-    fun refreshHomeWidgets() {
+    fun syncContent() {
+        if (syncing) return
+        syncing = true
         scope.launch {
-            val hadithDoc = withContext(Dispatchers.IO) { contentRepo.randomContent("hadith") }
-            val learnDoc = withContext(Dispatchers.IO) { contentRepo.randomContent("learn_islam") }
-            val hadithText = hadithDoc?.let { doc ->
-                withContext(Dispatchers.Default) { homeWidgetExcerpt(doc.content, doc.excerpt) }
-            }
-            val learnText = learnDoc?.let { doc ->
-                withContext(Dispatchers.Default) { homeWidgetExcerpt(doc.content, doc.excerpt) }
-            }
-            hadithWidget = hadithDoc?.let { doc ->
-                HomeWidget(text = hadithText ?: doc.excerpt, source = doc.title)
-            } ?: widgetFromTree("hadith")
-            learnWidget = learnDoc?.let { doc ->
-                HomeWidget(text = learnText ?: doc.excerpt, source = doc.title)
-            } ?: widgetFromTree("learn_islam") ?: HomeWidget(
-                text = "Foundations, practice and understanding of Islam.",
-                source = "Learn Islam"
-            )
-        }
-    }
-
-    fun refreshTree() {
-        scope.launch {
-            treeLoading = true
             try {
-                val loaded = withContext(Dispatchers.IO) { contentRepo.fetchTree(CloudSession.token) }
-                tree = loaded
-                contentVersion++
-                if (hadithWidget == null || learnWidget == null) refreshHomeWidgets()
+                tree = contentRepo.sync(CloudSession.token)
             } catch (_: Exception) {
-                // Keep the cached tree when offline.
+                // Offline: the library on the device stays as it is.
             } finally {
-                treeLoading = false
+                syncing = false
             }
         }
     }
-    LaunchedEffect(CloudSession.token) { refreshTree() }
-    LaunchedEffect(Unit) { refreshHomeWidgets() }
+    LaunchedEffect(Unit) {
+        tree = contentRepo.localTree()
+        syncContent()
+    }
+    LaunchedEffect(tree, currentTab) {
+        val library = tree ?: return@LaunchedEffect
+        if (currentTab != AppTab.Home) return@LaunchedEffect
+        val shown = library.collections.filter { it.showOnHome }.map { it.display() }
+        val kept = homePicks.second.takeIf { homePicks.first == library.version }.orEmpty()
+        val picks = buildMap {
+            shown.forEach { c -> (kept[c.slug] ?: contentRepo.randomPassage(c.slug))?.let { put(c.slug, it) } }
+        }
+        homePicks = library.version to picks
+        homeCards = shown.map { homeCard(it, picks[it.slug], contentRepo.lastRead(it.slug)) }
+    }
     LaunchedEffect(currentTab) {
-        if (currentTab == AppTab.Read) refreshTree()
+        if (currentTab == AppTab.Read) syncContent()
         if (currentTab == AppTab.Media) mediaWeb.onMediaShown()
     }
     LaunchedEffect(Unit) {
@@ -216,7 +198,6 @@ fun ZikrApp() {
     var profileOpen by remember { mutableStateOf(false) }
     var channelSheetOpen by remember { mutableStateOf(false) }
     var adminDashboardOpen by remember { mutableStateOf(false) }
-    var adminLoginOpen by remember { mutableStateOf(false) }
 
     // After a Google sign-in, ask for the channel name once.
     LaunchedEffect(CloudSession.token) {
@@ -252,7 +233,7 @@ fun ZikrApp() {
     }
     LaunchedEffect(appPaused) {
         if (appPaused) {
-            refreshTree()
+            syncContent()
             return@LaunchedEffect
         }
         var previous = 0L
@@ -436,21 +417,26 @@ fun ZikrApp() {
     Box(Modifier.fillMaxSize()) {
         Crossfade(targetState = screen, animationSpec = tween(420), label = "screen") { current ->
             when (current) {
-                AppScreen.Dashboard -> Column(Modifier.fillMaxSize()) {
-                    Box(Modifier.fillMaxWidth().weight(1f)) {
+                AppScreen.Dashboard -> {
+                    // The keyboard takes the bar's place, so typing never happens behind it.
+                    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+                    // A WebView can't be recorded for the blur.
+                    val backdrop = rememberGlassBackdrop().takeIf { currentTab != AppTab.Media }
+                    CompositionLocalProvider(LocalBottomBarSpace provides if (typing) 0.dp else bottomBarSpace()) {
+                    Box(Modifier.fillMaxSize().recordBackdrop(backdrop)) {
                         when (currentTab) {
                             AppTab.Home -> AppBackdrop(clockTime) {
                                 HomeScreen(
                                     quranState = quranState,
-                                    hadithWidget = hadithWidget,
-                                    learnWidget = learnWidget,
+                                    cards = homeCards,
                                     recentZikr = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } },
                                     recentCount = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } }?.let { counts[it.id] ?: it.count } ?: 0,
                                     uploaded = uploaded,
                                     thumbVersion = thumbVersion,
                                     onOpenQuran = { quranExpanded = true },
-                                    onOpenCollection = { slug ->
-                                        readCollectionRequest = if (slug == "hadith") "hadith:random" else slug
+                                    onOpenCard = { card ->
+                                        readRequest = card.target
+                                        readReturnTab = AppTab.Home
                                         currentTab = AppTab.Read
                                     },
                                     onOpenZikr = { z ->
@@ -465,22 +451,24 @@ fun ZikrApp() {
                             }
                             AppTab.Read -> ReadHost(
                                 time = clockTime,
-                                quranState = quranState,
                                 tree = tree,
-                                treeLoading = treeLoading,
-                                developerMode = devModePref && (CloudSession.isAdmin || AdminSession.active),
-                                onRefreshTree = { refreshTree() },
+                                repo = contentRepo,
+                                manageMode = devModePref && AdminSession.active,
                                 onOpenQuran = {
                                     quranState.quranSheetTab = QuranSheetTab.SURAH
                                     quranState.closeSurah()
                                     quranBrowseOpen = true
                                 },
-                                initialCollectionSlug = readCollectionRequest,
-                                onInitialHandled = { readCollectionRequest = null },
+                                onOpenAdminDashboard = { adminDashboardOpen = true },
+                                request = readRequest,
+                                onRequestHandled = { readRequest = null },
+                                onReturn = {
+                                    readReturnTab?.let { currentTab = it }
+                                    readReturnTab = null
+                                },
                                 onPublished = { newTree ->
                                     tree = newTree
-                                    contentVersion++
-                                    refreshHomeWidgets()
+                                    syncContent()
                                 }
                             )
                             AppTab.Dhikr -> DhikrScreen(
@@ -516,7 +504,13 @@ fun ZikrApp() {
                             AppTab.Media -> MediaScreen(mediaWeb, onExit = { currentTab = AppTab.Home })
                         }
                     }
-                    SafinaBottomBar(current = currentTab, onSelect = { currentTab = it })
+                    }
+                    if (!typing) {
+                        SafinaBottomBar(currentTab, backdrop, Modifier.align(Alignment.BottomCenter)) {
+                            readReturnTab = null
+                            currentTab = it
+                        }
+                    }
                 }
 
                 AppScreen.Session -> SessionScreen(
@@ -662,10 +656,6 @@ fun ZikrApp() {
         if (profileOpen) {
             ProfileSheet(
                 profile = CloudSession.profile,
-                isAdmin = CloudSession.isAdmin,
-                onOpenAdmin = if (CloudSession.isAdmin) {
-                    { profileOpen = false; adminDashboardOpen = true }
-                } else null,
                 onEditChannel = {
                     profileOpen = false
                     channelSheetOpen = true
@@ -681,16 +671,6 @@ fun ZikrApp() {
 
         if (adminDashboardOpen) {
             AdminDashboardSheet(onDismiss = { adminDashboardOpen = false })
-        }
-
-        if (adminLoginOpen) {
-            AdminLoginSheet(
-                onDismiss = { adminLoginOpen = false },
-                onSignedIn = {
-                    adminLoginOpen = false
-                    toast(context, "Admin signed in")
-                }
-            )
         }
 
         if (channelSheetOpen) {
@@ -754,14 +734,6 @@ fun ZikrApp() {
                 onProfile = {
                     settingsOpen = false
                     profileOpen = true
-                },
-                onAdminSignIn = {
-                    settingsOpen = false
-                    adminLoginOpen = true
-                },
-                onOpenAdminDashboard = {
-                    settingsOpen = false
-                    adminDashboardOpen = true
                 },
                 onOpenQuranSettings = {
                     settingsOpen = false

@@ -63,20 +63,15 @@ fun SettingsScreen(
     onToggleDeveloperMode: () -> Unit,
     onSignIn: () -> Unit,
     onProfile: () -> Unit,
-    onAdminSignIn: () -> Unit,
-    onOpenAdminDashboard: () -> Unit,
     onOpenQuranSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
     val hadithStore = remember { HadithStore(context) }
-    val contentRepo = remember { ContentRepository(context) }
     var hadithEnabled by remember { mutableStateOf(hadithStore.enabled) }
     var hadithInterval by remember { mutableStateOf(hadithStore.intervalHours) }
     var quranEnabled by remember { mutableStateOf(quranState.quranNotificationsEnabled) }
     var warmth by remember { mutableStateOf(quranState.themeWarmth) }
-    val authorizedAdmin = CloudSession.isAdmin || AdminSession.active
-    val adminSessionActive = AdminSession.token != null && System.currentTimeMillis() < AdminSession.expiresAt
 
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
@@ -208,7 +203,7 @@ fun SettingsScreen(
                     Divider()
                     SettingsToggleRow(
                         "Hadith reminders",
-                        "Show a random published hadith on your schedule",
+                        "Show a random hadith on your schedule",
                         hadithEnabled
                     ) {
                         val next = !hadithEnabled
@@ -250,7 +245,7 @@ fun SettingsScreen(
                     if (CloudSession.signedIn) {
                         SettingsActionRow(
                             title = identity ?: "Signed in",
-                            subtitle = if (CloudSession.isAdmin) "Administrator · tap to view profile" else "Profile · tap to view",
+                            subtitle = "Profile · tap to view",
                             action = "Profile",
                             onClick = onProfile
                         )
@@ -262,98 +257,19 @@ fun SettingsScreen(
                             onClick = onSignIn
                         )
                     }
-                    Divider()
-                    if (authorizedAdmin) {
-                        SettingsActionRow(
-                            title = "Administrator access",
-                            subtitle = when {
-                                CloudSession.isAdmin -> "Administrator account recognized by the server"
-                                adminSessionActive -> "Administrator session active${AdminSession.email?.let { " · $it" } ?: ""}"
-                                else -> "Administrator access active"
-                            },
-                            action = if (CloudSession.isAdmin) "Dashboard" else "Active",
-                            onClick = if (CloudSession.isAdmin) onOpenAdminDashboard else ({}),
-                            actionMuted = !CloudSession.isAdmin
-                        )
-                    } else {
-                        SettingsActionRow(
-                            title = "Administrator access",
-                            subtitle = "Separate administrator credentials unlock Developer Mode",
-                            action = "Sign in",
-                            onClick = onAdminSignIn
-                        )
-                    }
                 }
 
-                // Developer Mode is visible only for an account the server treats as admin.
-                // The server independently enforces authorization on every admin request.
-                if (authorizedAdmin) {
+                // Only accounts the server recognises as admins get this row, and the
+                // server checks every admin request again.
+                if (AdminSession.active) {
                     SettingsSection("Developer") {
                         SettingsToggleRow(
                             "Developer Mode",
-                            "Show collection, category, editor and upload controls throughout Read",
+                            "Show publishing tools and the admin dashboard in Read",
                             developerMode,
                             onToggleDeveloperMode
                         )
-                        if (CloudSession.isAdmin) {
-                            Divider()
-                            SettingsActionRow(
-                                title = "Admin dashboard",
-                                subtitle = "Manage scenes and accounts",
-                                action = "Open",
-                                onClick = onOpenAdminDashboard
-                            )
-                        }
-                        if (adminSessionActive) {
-                            Divider()
-                            SettingsActionRow(
-                                title = "Administrator session",
-                                subtitle = AdminSession.email ?: "Password administrator sign-in",
-                                action = "Sign out",
-                                onClick = {
-                                    AdminSession.signOut()
-                                    toast(context, "Administrator signed out")
-                                }
-                            )
-                        }
                     }
-                }
-
-                SettingsSection("Diagnostics") {
-                    SettingsActionRow(
-                        title = "Signed-in email",
-                        subtitle = CloudSession.profile?.email ?: CloudSession.emailUser ?: "Not signed in",
-                        action = "",
-                        onClick = {}
-                    )
-                    Divider()
-                    SettingsActionRow(
-                        title = "Admin",
-                        subtitle = if (CloudSession.isAdmin || AdminSession.active) "yes" else "no",
-                        action = "",
-                        onClick = {}
-                    )
-                    Divider()
-                    SettingsActionRow(
-                        title = "API base URL",
-                        subtitle = Api.baseUrl,
-                        action = "",
-                        onClick = {}
-                    )
-                    Divider()
-                    SettingsActionRow(
-                        title = "Content version",
-                        subtitle = contentRepo.cachedContentVersion().toString(),
-                        action = "",
-                        onClick = {}
-                    )
-                    Divider()
-                    SettingsActionRow(
-                        title = "Last sync",
-                        subtitle = if (contentRepo.lastSyncAt == 0L) "Never" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(contentRepo.lastSyncAt)),
-                        action = "",
-                        onClick = {}
-                    )
                 }
 
                 Spacer(Modifier.height(28.dp))
@@ -413,8 +329,7 @@ private fun SettingsActionRow(
     title: String,
     subtitle: String,
     action: String,
-    onClick: () -> Unit,
-    actionMuted: Boolean = false
+    onClick: () -> Unit
 ) {
     Row(
         Modifier
@@ -433,7 +348,7 @@ private fun SettingsActionRow(
         Text(
             action,
             fontSize = 14.sp,
-            color = if (actionMuted) SafinaMuted else SafinaAccent,
+            color = SafinaAccent,
             fontWeight = FontWeight.Medium
         )
     }

@@ -2,24 +2,52 @@ package com.muddassir.safina
 
 import android.content.ContentValues
 import android.content.Context
+import android.database.Cursor
 import android.database.sqlite.SQLiteDatabase
 import android.database.sqlite.SQLiteOpenHelper
 
-data class LocalContentEntry(
+/** A passage as stored on the device, with where it belongs. */
+internal data class StoredPassage(
     val docId: String,
-    val categoryId: String,
-    val chapterTitle: String,
-    val number: Int,
+    val docTitle: String,
+    val collectionSlug: String,
+    val key: String,
+    val label: String,
     val excerpt: String,
     val plainText: String
-)
-
-class ContentDatabase(context: Context) : SQLiteOpenHelper(
-    context.applicationContext,
-    "safina_content.db",
-    null,
-    1
 ) {
+    val isWholePage: Boolean get() = key == WHOLE_PAGE_KEY
+}
+
+internal data class SearchResults(val total: Int, val items: List<StoredPassage>)
+
+/**
+ * Everything the reader needs offline. One instance per process: several open
+ * helpers on the same file would lock each other out during a sync.
+ */
+internal class ContentDatabase(context: Context, name: String = NAME) : SQLiteOpenHelper(
+    context.applicationContext,
+    name,
+    null,
+    VERSION
+) {
+    companion object {
+        const val NAME = "safina_content.db"
+        private const val VERSION = 2
+        private const val MAX_RESULTS = 300
+
+        @Volatile
+        private var instance: ContentDatabase? = null
+
+        fun get(context: Context): ContentDatabase = instance ?: synchronized(this) {
+            instance ?: ContentDatabase(context).also { instance = it }
+        }
+    }
+
+    override fun onConfigure(db: SQLiteDatabase) {
+        db.enableWriteAheadLogging()
+    }
+
     override fun onCreate(db: SQLiteDatabase) {
         db.execSQL(
             """CREATE TABLE content_documents (
@@ -37,203 +65,265 @@ class ContentDatabase(context: Context) : SQLiteOpenHelper(
                 content_hash TEXT NOT NULL DEFAULT ''
             )"""
         )
+        createPassageTables(db)
+    }
+
+    private fun createPassageTables(db: SQLiteDatabase) {
         db.execSQL(
-            """CREATE TABLE content_entries (
+            """CREATE TABLE content_passages (
+                id INTEGER PRIMARY KEY,
                 doc_id TEXT NOT NULL,
-                number INTEGER NOT NULL,
-                markdown TEXT NOT NULL,
-                plain_text TEXT NOT NULL,
+                passage_key TEXT NOT NULL,
+                position INTEGER NOT NULL,
+                label TEXT NOT NULL,
                 excerpt TEXT NOT NULL,
-                narrator TEXT NOT NULL DEFAULT '',
-                reference TEXT NOT NULL DEFAULT '',
-                PRIMARY KEY (doc_id, number)
+                plain_text TEXT NOT NULL,
+                UNIQUE (doc_id, passage_key)
             )"""
         )
+        // docid is content_passages.id, so only the searchable text is indexed.
+        db.execSQL("CREATE VIRTUAL TABLE content_search USING fts4(body)")
+        // Kept when a document disappears: if it is published again, so are its bookmarks.
         db.execSQL(
-            """CREATE VIRTUAL TABLE content_entries_fts USING fts4(
-                doc_id, category_id, chapter_title, number, plain_text, excerpt, collection_slug
-            )"""
-        )
-        db.execSQL(
-            """CREATE TABLE hadith_bookmarks (
+            """CREATE TABLE passage_bookmarks (
                 doc_id TEXT NOT NULL,
-                number INTEGER NOT NULL,
-                PRIMARY KEY (doc_id, number)
+                passage_key TEXT NOT NULL,
+                created_at INTEGER NOT NULL,
+                PRIMARY KEY (doc_id, passage_key)
             )"""
         )
     }
 
-    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+    override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) {
+        if (oldVersion < 2) {
+            createPassageTables(db)
+            db.execSQL(
+                """INSERT OR IGNORE INTO passage_bookmarks (doc_id, passage_key, created_at)
+                   SELECT doc_id, 'hadith-' || number, 0 FROM hadith_bookmarks"""
+            )
+            db.execSQL("DROP TABLE hadith_bookmarks")
+            db.execSQL("DROP TABLE content_entries")
+            db.execSQL("DROP TABLE content_entries_fts")
+            val ids = db.rawQuery("SELECT id FROM content_documents", null).use { c ->
+                buildList { while (c.moveToNext()) add(c.getString(0)) }
+            }
+            ids.forEach { id ->
+                db.rawQuery("SELECT title, content FROM content_documents WHERE id = ?", arrayOf(id)).use { c ->
+                    if (c.moveToFirst()) {
+                        val title = c.getString(0)
+                        index(db, id, title, passagesOf(parseDocument(c.getString(1)), title))
+                    }
+                }
+            }
+        }
+    }
 
-    fun documentMeta(id: String): Pair<String, Int>? =
-        readableDatabase.rawQuery(
-            "SELECT content_hash, version FROM content_documents WHERE id = ?",
-            arrayOf(id)
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) null
-            else cursor.getString(0) to cursor.getInt(1)
+    /* ---------------- documents ---------------- */
+
+    /** Hash and version of every stored document, to find what a sync must fetch. */
+    fun documentMeta(): Map<String, Pair<String, Int>> =
+        readableDatabase.rawQuery("SELECT id, content_hash, version FROM content_documents", null).use { c ->
+            buildMap { while (c.moveToNext()) put(c.getString(0), c.getString(1) to c.getInt(2)) }
         }
 
     fun document(id: String): ContentDocument? =
         readableDatabase.rawQuery(
-            "SELECT id,title,content,excerpt,version,sort_order,category_id,category_title,collection_id,collection_slug,collection_title FROM content_documents WHERE id = ?",
+            """SELECT id, title, content, excerpt, version, sort_order, category_id, category_title,
+                      collection_id, collection_slug, collection_title
+               FROM content_documents WHERE id = ?""",
             arrayOf(id)
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) null
+        ).use { c ->
+            if (!c.moveToFirst()) null
             else ContentDocument(
-                id = cursor.getString(0),
-                title = cursor.getString(1),
-                content = cursor.getString(2),
-                excerpt = cursor.getString(3),
-                version = cursor.getInt(4),
-                sortOrder = cursor.getInt(5),
-                categoryId = cursor.getString(6),
-                categoryTitle = cursor.getString(7),
-                collectionId = cursor.getString(8),
-                collectionSlug = cursor.getString(9),
-                collectionTitle = cursor.getString(10)
+                id = c.getString(0),
+                title = c.getString(1),
+                content = c.getString(2),
+                excerpt = c.getString(3),
+                version = c.getInt(4),
+                sortOrder = c.getInt(5),
+                categoryId = c.getString(6),
+                categoryTitle = c.getString(7),
+                collectionId = c.getString(8),
+                collectionSlug = c.getString(9),
+                collectionTitle = c.getString(10)
             )
         }
 
-    internal fun upsertDocument(doc: ContentDocument, entries: List<HadithItem>, contentHash: String = "") {
-        val db = writableDatabase
-        db.beginTransaction()
-        try {
-            val values = ContentValues().apply {
-                put("id", doc.id)
-                put("title", doc.title)
-                put("content", doc.content)
-                put("excerpt", doc.excerpt)
-                put("version", doc.version)
-                put("sort_order", doc.sortOrder)
-                put("category_id", doc.categoryId)
-                put("category_title", doc.categoryTitle)
-                put("collection_id", doc.collectionId)
-                put("collection_slug", doc.collectionSlug)
-                put("collection_title", doc.collectionTitle)
-                put("content_hash", contentHash)
-            }
-            db.insertWithOnConflict("content_documents", null, values, SQLiteDatabase.CONFLICT_REPLACE)
-            db.delete("content_entries", "doc_id = ?", arrayOf(doc.id))
-            db.delete("content_entries_fts", "doc_id = ?", arrayOf(doc.id))
-            entries.forEach { entry ->
-                val entryValues = ContentValues().apply {
-                    put("doc_id", doc.id)
-                    put("number", entry.number)
-                    put("markdown", entry.plainText)
-                    put("plain_text", entry.plainText)
-                    put("excerpt", entry.excerpt)
-                }
-                db.insertWithOnConflict("content_entries", null, entryValues, SQLiteDatabase.CONFLICT_REPLACE)
-                val ftsValues = ContentValues().apply {
-                    put("doc_id", doc.id)
+    fun upsertDocument(doc: ContentDocument, contentHash: String) {
+        // Parse before the transaction so readers are not blocked by it.
+        val passages = passagesOf(parseDocument(doc.content), doc.title)
+        inTransaction { db ->
+            db.insertWithOnConflict(
+                "content_documents",
+                null,
+                ContentValues().apply {
+                    put("id", doc.id)
+                    put("title", doc.title)
+                    put("content", doc.content)
+                    put("excerpt", doc.excerpt)
+                    put("version", doc.version)
+                    put("sort_order", doc.sortOrder)
                     put("category_id", doc.categoryId)
-                    put("chapter_title", doc.categoryTitle)
-                    put("number", entry.number.toString())
-                    put("plain_text", entry.plainText)
-                    put("excerpt", entry.excerpt)
+                    put("category_title", doc.categoryTitle)
+                    put("collection_id", doc.collectionId)
                     put("collection_slug", doc.collectionSlug)
-                }
-                db.insert("content_entries_fts", null, ftsValues)
-            }
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
-    }
-
-    fun entries(collectionSlug: String? = null): List<LocalContentEntry> {
-        val where = if (collectionSlug.isNullOrBlank()) "" else " WHERE d.collection_slug = ?"
-        val args = if (collectionSlug.isNullOrBlank()) emptyArray() else arrayOf(collectionSlug)
-        val result = mutableListOf<LocalContentEntry>()
-        readableDatabase.rawQuery(
-            "SELECT e.doc_id,d.category_id,d.category_title,e.number,e.excerpt,e.plain_text FROM content_entries e JOIN content_documents d ON d.id=e.doc_id$where ORDER BY d.sort_order,e.number",
-            args
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                result += LocalContentEntry(
-                    docId = cursor.getString(0),
-                    categoryId = cursor.getString(1),
-                    chapterTitle = cursor.getString(2),
-                    number = cursor.getInt(3),
-                    excerpt = cursor.getString(4),
-                    plainText = cursor.getString(5)
-                )
-            }
-        }
-        return result
-    }
-
-    fun searchEntries(query: String, collectionSlug: String): List<LocalContentEntry> {
-        val result = mutableListOf<LocalContentEntry>()
-        val match = query.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
-            .joinToString(" AND ") { "${it.replace("\"", "") }*" }
-        if (match.isBlank()) return result
-        readableDatabase.rawQuery(
-            "SELECT f.doc_id,f.category_id,f.chapter_title,CAST(f.number AS INTEGER),f.excerpt,f.plain_text FROM content_entries_fts f WHERE f.collection_slug = ? AND f.content_entries_fts MATCH ? ORDER BY f.chapter_title,CAST(f.number AS INTEGER)",
-            arrayOf(collectionSlug, match)
-        ).use { cursor ->
-            while (cursor.moveToNext()) {
-                result += LocalContentEntry(
-                    docId = cursor.getString(0),
-                    categoryId = cursor.getString(1),
-                    chapterTitle = cursor.getString(2),
-                    number = cursor.getInt(3),
-                    excerpt = cursor.getString(4),
-                    plainText = cursor.getString(5)
-                )
-            }
-        }
-        return result
-    }
-
-    fun randomDocument(collectionSlug: String): ContentDocument? =
-        readableDatabase.rawQuery(
-            "SELECT id FROM content_documents WHERE collection_slug = ? ORDER BY RANDOM() LIMIT 1",
-            arrayOf(collectionSlug)
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) null else document(cursor.getString(0))
-        }
-
-    fun randomEntry(collectionSlug: String): LocalContentEntry? =
-        readableDatabase.rawQuery(
-            "SELECT e.doc_id,d.category_id,d.category_title,e.number,e.excerpt,e.plain_text FROM content_entries e JOIN content_documents d ON d.id=e.doc_id WHERE d.collection_slug = ? ORDER BY RANDOM() LIMIT 1",
-            arrayOf(collectionSlug)
-        ).use { cursor ->
-            if (!cursor.moveToFirst()) null
-            else LocalContentEntry(
-                docId = cursor.getString(0),
-                categoryId = cursor.getString(1),
-                chapterTitle = cursor.getString(2),
-                number = cursor.getInt(3),
-                excerpt = cursor.getString(4),
-                plainText = cursor.getString(5)
+                    put("collection_title", doc.collectionTitle)
+                    put("content_hash", contentHash)
+                },
+                SQLiteDatabase.CONFLICT_REPLACE
             )
+            index(db, doc.id, doc.title, passages)
         }
+    }
 
-    fun isBookmarked(docId: String, number: Int): Boolean =
-        readableDatabase.rawQuery(
-            "SELECT 1 FROM hadith_bookmarks WHERE doc_id = ? AND number = ?",
-            arrayOf(docId, number.toString())
-        ).use { it.moveToFirst() }
+    private fun unindex(db: SQLiteDatabase, docId: String) {
+        db.execSQL(
+            "DELETE FROM content_search WHERE docid IN (SELECT id FROM content_passages WHERE doc_id = ?)",
+            arrayOf(docId)
+        )
+        db.delete("content_passages", "doc_id = ?", arrayOf(docId))
+    }
 
-    fun setBookmarked(docId: String, number: Int, bookmarked: Boolean) {
-        if (bookmarked) {
-            writableDatabase.insertWithOnConflict(
-                "hadith_bookmarks",
+    private fun index(db: SQLiteDatabase, docId: String, title: String, passages: List<Passage>) {
+        unindex(db, docId)
+        passages.forEachIndexed { position, passage ->
+            val rowId = db.insertOrThrow(
+                "content_passages",
                 null,
                 ContentValues().apply {
                     put("doc_id", docId)
-                    put("number", number)
+                    put("passage_key", passage.key)
+                    put("position", position)
+                    put("label", passage.label)
+                    put("excerpt", passage.excerpt)
+                    put("plain_text", passage.plainText)
+                }
+            )
+            db.insertOrThrow(
+                "content_search",
+                null,
+                ContentValues().apply {
+                    put("docid", rowId)
+                    put("body", searchText("$title ${passage.label} ${passage.plainText}"))
+                }
+            )
+        }
+    }
+
+    /**
+     * Makes the stored library match [tree]: drops documents that are no longer
+     * published and refreshes titles and order, which can change on their own.
+     */
+    fun reconcile(tree: ContentTree) = inTransaction { db ->
+        val keep = mutableSetOf<String>()
+        tree.collections.forEach { collection ->
+            collection.categories.forEach { category ->
+                category.documents.forEach { doc ->
+                    db.update(
+                        "content_documents",
+                        ContentValues().apply {
+                            put("title", doc.title)
+                            put("sort_order", keep.size)
+                            put("category_id", category.id)
+                            put("category_title", category.title)
+                            put("collection_id", collection.id)
+                            put("collection_slug", collection.slug)
+                            put("collection_title", collection.title)
+                        },
+                        "id = ?",
+                        arrayOf(doc.id)
+                    )
+                    keep += doc.id
+                }
+            }
+        }
+        val stored = db.rawQuery("SELECT id FROM content_documents", null).use { c ->
+            buildList { while (c.moveToNext()) add(c.getString(0)) }
+        }
+        stored.filterNot { it in keep }.forEach { id ->
+            unindex(db, id)
+            db.delete("content_documents", "id = ?", arrayOf(id))
+        }
+    }
+
+    /* ---------------- passages ---------------- */
+
+    private fun passages(where: String, args: Array<String>, tail: String): List<StoredPassage> =
+        readableDatabase.rawQuery(
+            """SELECT p.doc_id, d.title, d.collection_slug, p.passage_key, p.label, p.excerpt, p.plain_text
+               FROM content_passages p JOIN content_documents d ON d.id = p.doc_id
+               WHERE $where $tail""",
+            args
+        ).use { c -> buildList { while (c.moveToNext()) add(c.passage()) } }
+
+    private fun Cursor.passage() = StoredPassage(
+        docId = getString(0),
+        docTitle = getString(1),
+        collectionSlug = getString(2),
+        key = getString(3),
+        label = getString(4),
+        excerpt = getString(5),
+        plainText = getString(6)
+    )
+
+    fun search(query: String, collectionSlug: String): SearchResults {
+        val match = ftsQuery(query) ?: return SearchResults(0, emptyList())
+        val where = "d.collection_slug = ? AND p.id IN (SELECT docid FROM content_search WHERE content_search MATCH ?)"
+        val args = arrayOf(collectionSlug, match)
+        val total = readableDatabase.rawQuery(
+            "SELECT COUNT(*) FROM content_passages p JOIN content_documents d ON d.id = p.doc_id WHERE $where",
+            args
+        ).use { c -> if (c.moveToFirst()) c.getInt(0) else 0 }
+        return SearchResults(total, passages(where, args, "ORDER BY d.sort_order, p.position LIMIT $MAX_RESULTS"))
+    }
+
+    /** A random passage other than the given one, so "New" changes the page whenever it can. */
+    fun randomPassage(collectionSlug: String, exceptDoc: String = "", exceptKey: String = ""): StoredPassage? =
+        passages(
+            "d.collection_slug = ? AND NOT (p.doc_id = ? AND p.passage_key = ?)",
+            arrayOf(collectionSlug, exceptDoc, exceptKey),
+            "ORDER BY RANDOM() LIMIT 1"
+        ).firstOrNull()
+
+    /* ---------------- passage bookmarks ---------------- */
+
+    fun bookmarkedPassages(collectionSlug: String): List<StoredPassage> =
+        passages(
+            """d.collection_slug = ? AND EXISTS (SELECT 1 FROM passage_bookmarks b
+               WHERE b.doc_id = p.doc_id AND b.passage_key = p.passage_key)""",
+            arrayOf(collectionSlug),
+            "ORDER BY d.sort_order, p.position"
+        )
+
+    fun bookmarkedKeys(docId: String): Set<String> =
+        readableDatabase.rawQuery("SELECT passage_key FROM passage_bookmarks WHERE doc_id = ?", arrayOf(docId))
+            .use { c -> buildSet { while (c.moveToNext()) add(c.getString(0)) } }
+
+    fun setBookmarked(docId: String, key: String, bookmarked: Boolean) {
+        if (bookmarked) {
+            writableDatabase.insertWithOnConflict(
+                "passage_bookmarks",
+                null,
+                ContentValues().apply {
+                    put("doc_id", docId)
+                    put("passage_key", key)
+                    put("created_at", System.currentTimeMillis())
                 },
                 SQLiteDatabase.CONFLICT_IGNORE
             )
         } else {
-            writableDatabase.delete(
-                "hadith_bookmarks",
-                "doc_id = ? AND number = ?",
-                arrayOf(docId, number.toString())
-            )
+            writableDatabase.delete("passage_bookmarks", "doc_id = ? AND passage_key = ?", arrayOf(docId, key))
+        }
+    }
+
+    private inline fun inTransaction(block: (SQLiteDatabase) -> Unit) {
+        val db = writableDatabase
+        db.beginTransaction()
+        try {
+            block(db)
+            db.setTransactionSuccessful()
+        } finally {
+            db.endTransaction()
         }
     }
 }

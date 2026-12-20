@@ -2,16 +2,6 @@ package com.muddassir.safina
 
 import android.content.Context
 
-/** Plain-text excerpt for Home widgets, skipping Markdown headings. */
-internal fun homeWidgetExcerpt(markdown: String, fallback: String = ""): String {
-    val body = markdown.lineSequence()
-        .filterNot { it.trimStart().startsWith("#") }
-        .joinToString("\n")
-    val plain = markdownToPlainText(body).replace(Regex("\\s+"), " ").trim()
-        .ifBlank { fallback.trim() }
-    return if (plain.length <= 180) plain else plain.take(179).trimEnd() + "…"
-}
-
 /**
  * Offline fallback for the six bundled Hadith chapters. Used when the deployed
  * backend has no published Hadith documents yet, so the device still shows the
@@ -104,7 +94,7 @@ internal object BundledHadith {
                     .open(chapter.asset)
                     .bufferedReader(Charsets.UTF_8)
                     .use { it.readText() }
-                val excerpt = homeWidgetExcerpt(content)
+                val excerpt = documentExcerpt(content)
                 Doc(
                     id = chapter.docId,
                     title = chapter.title,
@@ -137,6 +127,4 @@ internal object BundledHadith {
     }
 
     fun doc(context: Context, id: String): Doc? = docs(context).firstOrNull { it.id == id }
-
-    fun random(context: Context): Doc? = docs(context).randomOrNull()
 }

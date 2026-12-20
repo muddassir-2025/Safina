@@ -8,11 +8,9 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -51,60 +49,48 @@ enum class AppTab(val label: String, val icon: ImageVector) {
     Media("Media", Icons.Filled.PlayCircle)
 }
 
-@Composable
-fun SafinaBottomBar(current: AppTab, onSelect: (AppTab) -> Unit) {
-    val palette = LocalSafinaPalette.current
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .background(palette.backdropBottom)
-            .navigationBarsPadding()
-            .height(64.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AppTab.entries.forEach { tab ->
-            val selected = tab == current
-            Column(
-                Modifier
-                    .weight(1f)
-                    .fillMaxHeight()
-                    .clickable { onSelect(tab) },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Box(
-                    Modifier
-                        .width(48.dp)
-                        .height(28.dp)
-                        .clip(CircleShape)
-                        .background(if (selected) palette.field else Color.Transparent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        tab.icon,
-                        contentDescription = tab.label,
-                        tint = if (selected) palette.ink else palette.muted,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    tab.label,
-                    fontSize = 11.sp,
-                    color = if (selected) palette.ink else palette.muted,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                    maxLines = 1
-                )
-            }
-        }
+/** A card on Home and what tapping it opens. */
+internal data class HomeCard(
+    val title: String,
+    val text: String,
+    val source: String = "",
+    val icon: String = "",
+    val accent: String = "",
+    val target: ReadRequest? = null
+)
+
+/** Read in order, so Home offers the last open page. Every other category shows a random passage. */
+private const val CONTINUE_READING_SLUG = "learn_islam"
+
+/**
+ * The card for one category. [pick] is the passage chosen for it earlier, kept
+ * so the card does not change while the library stays the same.
+ */
+internal fun homeCard(collection: DisplayCollection, pick: StoredPassage?, lastReadId: String?): HomeCard {
+    val base = HomeCard(
+        collection.title, collection.description, "", collection.icon, collection.accent,
+        ReadRequest.Category(collection.slug)
+    )
+    if (collection.documents.isEmpty()) return base
+    if (collection.slug == CONTINUE_READING_SLUG || pick == null || pick.isWholePage) {
+        val lastRead = collection.documents.firstOrNull { it.id == lastReadId }
+        val page = lastRead ?: collection.documents.first()
+        return base.copy(
+            text = page.title,
+            source = if (lastRead != null) "Continue reading" else "Start reading",
+            target = ReadRequest.Page(collection.slug, page.id)
+        )
     }
+    return base.copy(
+        text = pick.excerpt,
+        source = "${pick.docTitle} · ${pick.label}",
+        target = ReadRequest.Passage(collection.slug, pick.docId, pick.key)
+    )
 }
 
-data class HomeWidget(val text: String, val source: String)
-
-/** Rectangular, widget-sized destination card with a random content widget beneath its title. */
+/** Widget-sized card: title, what it would open, and where that comes from. */
 @Composable
-private fun HomeDestination(title: String, widget: HomeWidget?, onClick: () -> Unit) {
+private fun HomeDestination(card: HomeCard, onClick: () -> Unit) {
     val palette = LocalSafinaPalette.current
     Box(
         Modifier
@@ -117,43 +103,56 @@ private fun HomeDestination(title: String, widget: HomeWidget?, onClick: () -> U
             .padding(horizontal = 24.dp, vertical = 18.dp),
         contentAlignment = Alignment.CenterStart
     ) {
-        Column(Modifier.fillMaxWidth()) {
-            Text(
-                title,
-                fontSize = 14.sp,
-                lineHeight = 18.sp,
-                color = palette.muted,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (widget != null && widget.text.isNotBlank()) {
-                Spacer(Modifier.height(8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
                 Text(
-                    widget.text,
-                    fontSize = 16.sp,
-                    lineHeight = 22.sp,
-                    color = SafinaInk,
-                    fontFamily = FontFamily.Serif,
-                    maxLines = 4,
+                    card.title,
+                    fontSize = 14.sp,
+                    lineHeight = 18.sp,
+                    color = palette.muted,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (card.text.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        card.text,
+                        fontSize = 16.sp,
+                        lineHeight = 22.sp,
+                        color = SafinaInk,
+                        fontFamily = FontFamily.Serif,
+                        maxLines = if (card.source.isBlank()) 4 else 3,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                if (card.source.isNotBlank()) {
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        card.source,
+                        fontSize = 12.sp,
+                        lineHeight = 16.sp,
+                        color = SafinaAccent,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             }
+            CategoryBadge(card.icon, card.accent, 44)
         }
     }
 }
 
 @Composable
-fun HomeScreen(
+internal fun HomeScreen(
     quranState: QuranHubState,
-    hadithWidget: HomeWidget?,
-    learnWidget: HomeWidget?,
+    cards: List<HomeCard>,
     recentZikr: Zikr?,
     recentCount: Int,
     uploaded: List<HtmlSceneMeta>,
     thumbVersion: Int,
     onOpenQuran: () -> Unit,
-    onOpenCollection: (String) -> Unit,
+    onOpenCard: (HomeCard) -> Unit,
     onOpenZikr: (Zikr) -> Unit,
     onOpenDhikr: () -> Unit,
     onOpenSettings: () -> Unit
@@ -201,24 +200,25 @@ fun HomeScreen(
                 }
             }
         }
-        val quranWidget = quranState.verse?.let { verse ->
-            HomeWidget(
-                text = verse.text,
-                source = "${verse.surahName} ${verse.surahNumber}:${verse.ayahNumber}"
+        val quranCard = quranState.verse.let { verse ->
+            HomeCard(
+                title = "Quran",
+                text = verse?.text.orEmpty(),
+                source = verse?.let { "${it.surahName} ${it.surahNumber}:${it.ayahNumber}" }.orEmpty()
             )
         }
         Column(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 28.dp)
+                .padding(bottom = LocalBottomBarSpace.current + 16.dp)
         ) {
             Spacer(Modifier.height(12.dp))
-            HomeDestination("Quran", quranWidget) { onOpenQuran() }
-            Spacer(Modifier.height(16.dp))
-            HomeDestination("Hadith", hadithWidget) { onOpenCollection("hadith") }
-            Spacer(Modifier.height(16.dp))
-            HomeDestination("Learn Islam", learnWidget) { onOpenCollection("learn_islam") }
+            HomeDestination(quranCard) { onOpenQuran() }
+            cards.forEach { card ->
+                Spacer(Modifier.height(16.dp))
+                HomeDestination(card) { onOpenCard(card) }
+            }
 
             Spacer(Modifier.height(16.dp))
             if (recentZikr != null) {
@@ -304,11 +304,7 @@ fun HomeScreen(
                 }
             } else {
                 HomeDestination(
-                    title = "Dhikr",
-                    widget = HomeWidget(
-                        text = "Open the Dhikr tab to choose your first dhikr.",
-                        source = ""
-                    )
+                    HomeCard("Dhikr", "Open the Dhikr tab to choose your first dhikr.")
                 ) { onOpenDhikr() }
             }
         }

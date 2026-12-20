@@ -425,25 +425,12 @@ private fun InfoBullets(items: List<String>) {
 @Composable
 fun ProfileSheet(
     profile: RemoteProfile?,
-    isAdmin: Boolean = false,
-    onOpenAdmin: (() -> Unit)? = null,
     onEditChannel: () -> Unit,
     onSignOut: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Sheet(onDismiss) {
         SheetTitle("Profile", "Your public identity on Safina.")
-        if (isAdmin) {
-            Spacer(Modifier.height(8.dp))
-            Box(
-                Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(SafinaInk)
-                    .padding(horizontal = 8.dp, vertical = 3.dp)
-            ) {
-                Text("ADMIN", fontSize = 8.sp, color = SafinaOnInk, letterSpacing = 1.6.sp)
-            }
-        }
         Spacer(Modifier.height(16.dp))
         Text(
             "CHANNEL NAME",
@@ -467,10 +454,6 @@ fun ProfileSheet(
         Text("EMAIL", fontSize = 8.sp, color = SafinaMuted, letterSpacing = 1.6.sp)
         Spacer(Modifier.height(3.dp))
         Text(profile?.email ?: "—", fontSize = 15.sp, color = SafinaInk)
-        if (isAdmin && onOpenAdmin != null) {
-            Spacer(Modifier.height(18.dp))
-            SecondaryButton("Admin dashboard", onOpenAdmin)
-        }
         Spacer(Modifier.height(22.dp))
         SecondaryButton("Sign out", onSignOut)
     }

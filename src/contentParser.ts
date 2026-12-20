@@ -11,7 +11,7 @@ export function countPassages(markdown: string): number {
   let inCode = false;
   let hadith = 0;
   let numbered = 0;
-  for (const raw of markdown.split(/\r?\n/)) {
+  for (const raw of splitFrontMatter(markdown).body.split("\n")) {
     const line = raw.trim();
     if (line.startsWith("```")) inCode = !inCode;
     else if (inCode) continue;
@@ -19,4 +19,15 @@ export function countPassages(markdown: string): number {
     else if (NUMBERED_HEADING.test(line)) numbered++;
   }
   return hadith || numbered;
+}
+
+/** Optional `---` block at the top of a file. Only `title` and `subtitle` are used. */
+export function splitFrontMatter(markdown: string): { subtitle: string; body: string } {
+  const text = markdown.replace(/\r\n?/g, "\n");
+  const match = /^\uFEFF?\s*---[ \t]*\n([\s\S]*?)\n---[ \t]*(?:\n|$)/.exec(text);
+  const field = (name: string) =>
+    new RegExp(`^\\s*${name}\\s*:(.*)$`, "im").exec(match?.[1] ?? "")?.[1]?.trim().replace(/^["']|["']$/g, "");
+  // A leading "---" can also be a plain divider; only our own fields count.
+  if (!match || (field("title") === undefined && field("subtitle") === undefined)) return { subtitle: "", body: text };
+  return { subtitle: field("subtitle") ?? "", body: text.slice(match[0].length) };
 }

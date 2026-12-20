@@ -14,7 +14,7 @@ import {
 } from "./db/schema.js";
 import { bearer, verifyUserToken } from "./auth.js";
 import { rateLimit, userKey } from "./rate.js";
-import { countPassages } from "./contentParser.js";
+import { countPassages, splitFrontMatter } from "./contentParser.js";
 
 type Vars = { userId?: string; userEmail?: string; adminEmail?: string };
 type Ctx = Context<{ Variables: Vars }>;
@@ -177,7 +177,9 @@ function slugify(value: string): string {
 
 /** Plain-text excerpt derived from markdown (no raw syntax). */
 export function markdownExcerpt(markdown: string, max = 180): string {
-  const text = markdown
+  const { subtitle, body } = splitFrontMatter(markdown);
+  if (subtitle) return subtitle.length <= max ? subtitle : `${subtitle.slice(0, max - 1).trimEnd()}…`;
+  const text = body
     .replace(/```[\s\S]*?```/g, " ")
     .replace(/`([^`]*)`/g, "$1")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
