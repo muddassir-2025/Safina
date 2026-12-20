@@ -43,6 +43,8 @@
     html:not(.safina-short) body { padding-bottom: 130px !important; }
     html.safina-short .ytReelPlayerOverlayViewModelHorizontalContainer { transform: translateY(-96px); }
     html.safina-short shorts-page, html.safina-short shorts-page * { touch-action: none !important; }
+    /* Three-dot options open above the floating bar */
+    bottom-sheet-container .ytSpecBottomSheetLayoutHost { bottom: 108px !important; }
     .safina-icon { width: 42px; height: 48px; padding: 12px 9px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
     .safina-icon.on, #safina-gear { opacity: 1; }
     .safina-icon svg { width: 24px; height: 24px; display: block; fill: currentColor; }
