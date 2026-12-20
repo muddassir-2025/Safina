@@ -32,6 +32,7 @@ internal class MediaProtection(context: Context) {
     private val prefs = context.getSharedPreferences("media_protection", Context.MODE_PRIVATE)
     private var channels = list("channels")
     private var videos = list("videos")
+    private val titles = runCatching { JSONObject(prefs.getString("titles", "{}").orEmpty()) }.getOrDefault(JSONObject())
 
     private fun list(name: String): List<String> = runCatching {
         JSONArray(prefs.getString(name, "[]")).let { a -> List(a.length()) { a.getString(it) } }
@@ -43,9 +44,24 @@ internal class MediaProtection(context: Context) {
         .put("videos", JSONArray(videos))
         .toString()
 
-    fun hideVideo(id: String) {
+    /** The videos this user reported, newest first, with their titles. */
+    fun hiddenVideos(): List<Pair<String, String>> = videos.asReversed().map { it to titles.optString(it) }
+
+    fun hideVideo(id: String, title: String) {
         videos = (videos - id + id).takeLast(MAX_VIDEOS)
-        prefs.edit().putString("videos", JSONArray(videos).toString()).apply()
+        titles.put(id, title)
+        (titles.keys().asSequence().toSet() - videos.toSet()).forEach { titles.remove(it) }
+        saveVideos()
+    }
+
+    fun showVideo(id: String) {
+        videos = videos - id
+        titles.remove(id)
+        saveVideos()
+    }
+
+    private fun saveVideos() {
+        prefs.edit().putString("videos", JSONArray(videos).toString()).putString("titles", titles.toString()).apply()
     }
 
     /** Asks the server for the hidden channels, at most every [REFRESH_MS]. True if they changed. */

@@ -421,6 +421,10 @@
 
   var FLAG = 'M6 2a1 1 0 0 0-1 1v18a1 1 0 1 0 2 0v-6h11.4a1 1 0 0 0 .86-1.5L16.7 9l2.56-4.5A1 1 0 0 0 18.4 3H7a1 1 0 0 0-1-1zm1 3h9.7l-1.8 3.5a1 1 0 0 0 0 1L16.7 13H7z';
   var reporting = null;
+  function cardLabel(card) {
+    var named = card.querySelector('a[aria-label], a[title], [role="text"]');
+    return named ? (named.getAttribute('aria-label') || named.getAttribute('title') || named.textContent).trim() : '';
+  }
   function rememberVideo(target) {
     if (!target.closest('button') || target.closest('bottom-sheet-container')) return;
     var card = target.closest(CARDS), picture, page = pageChannels()[0] || null;
@@ -430,7 +434,7 @@
       var link = card.querySelector('a[href*="/@"], a[href*="/channel/"]'), title = card.querySelector('h3, h4');
       picture = linkedThumbnail(card);
       if (picture) reporting = {
-        videoId: picture.id, short: picture.short, title: title ? title.textContent.trim() : '',
+        videoId: picture.id, short: picture.short, title: title ? title.textContent.trim() : cardLabel(card),
         channel: link ? channelKey(link.getAttribute('href')) : page, at: Date.now()
       };
     } else if (current() && !target.closest('.html5-video-player')) {

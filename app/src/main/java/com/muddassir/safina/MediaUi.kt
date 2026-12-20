@@ -21,6 +21,17 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -76,6 +87,9 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import android.widget.FrameLayout
+
+/** How long a report can be taken back before it is sent. */
+private const val UNDO_MS = 7000L
 
 private const val SUBSCRIPTIONS_URL = "https://m.youtube.com/feed/subscriptions"
 
@@ -389,7 +403,7 @@ class MediaWebState(private val context: Context) {
             ): Boolean {
                 val raw = request.url.toString()
                 if (raw == MENU_URL) {
-                    menuOpen = true
+                    openMenu()
                     return true
                 }
                 if (!request.isForMainFrame || !blocked(raw)) return false
@@ -530,14 +544,40 @@ class MediaWebState(private val context: Context) {
 
     private val protection by lazy { MediaProtection(context) }
 
+    /** The report that can still be taken back; it is sent when the time for that is over. */
+    internal var undoable by mutableStateOf<VideoReport?>(null)
+        private set
+    private val sending = mutableMapOf<String, Job>()
+
+    internal var reportedVideos by mutableStateOf<List<Pair<String, String>>>(emptyList())
+        private set
+
+    fun openMenu() {
+        reportedVideos = protection.hiddenVideos()
+        menuOpen = true
+    }
+
     private fun report(json: JSONObject) {
         val report = VideoReport.from(json) ?: return
         // Gone for this user at once, whatever others report.
-        protection.hideVideo(report.videoId)
-        scope.launch {
-            val sent = runCatching { protection.send(report) }.isSuccess
-            toast(context, if (sent) "Thank you. The video was reported and hidden." else "The video is hidden, but the report couldn't be sent.")
+        protection.hideVideo(report.videoId, report.title)
+        undoable = report
+        sending.remove(report.videoId)?.cancel()
+        sending[report.videoId] = scope.launch {
+            delay(UNDO_MS)
+            sending.remove(report.videoId)
+            if (undoable == report) undoable = null
+            if (runCatching { protection.send(report) }.isFailure) toast(context, "The report couldn't be sent. The video stays hidden.")
         }
+    }
+
+    /** Brings a reported video back; a report that wasn't sent yet never is. */
+    fun showAgain(videoId: String) {
+        sending.remove(videoId)?.cancel()
+        if (undoable?.videoId == videoId) undoable = null
+        protection.showVideo(videoId)
+        reportedVideos = protection.hiddenVideos()
+        webView?.let { applyRules(it) }
     }
 
     private fun refreshProtection() {
@@ -686,8 +726,35 @@ fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
                 }
             }
         }
+        AnimatedVisibility(
+            webState.undoable != null,
+            modifier = Modifier.align(Alignment.BottomCenter),
+            enter = fadeIn() + slideInVertically { it / 2 },
+            exit = fadeOut() + slideOutVertically { it / 2 }
+        ) {
+            UndoBar("Video reported and hidden", onUndo = { webState.undoable?.let { webState.showAgain(it.videoId) } })
+        }
     }
     if (webState.menuOpen) MediaMenu(webState)
+}
+
+/** Shown for a few seconds after a report, above the floating bar. */
+@Composable
+private fun UndoBar(text: String, onUndo: () -> Unit, modifier: Modifier = Modifier) {
+    Row(
+        modifier
+            .padding(start = 16.dp, end = 16.dp, bottom = 108.dp)
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .background(SafinaInk)
+            .padding(start = 18.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(text, fontSize = 14.5.sp, color = SafinaOnInk, modifier = Modifier.weight(1f))
+        TextButton(onClick = onUndo) {
+            Text("Undo", fontSize = 15.sp, color = SafinaOnInk, fontWeight = FontWeight.Bold)
+        }
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -719,8 +786,31 @@ private fun MediaMenu(state: MediaWebState) {
             SettingsToggleRow("Global protection", "Also leave out channels that Safina protects everyone from", rules.protection) {
                 state.changeRules(rules.copy(protection = !rules.protection))
             }
+            if (state.reportedVideos.isNotEmpty()) ReportedVideos(state)
             MenuHeading("Account")
             MenuLink("Switch account and YouTube settings") { state.open(SETTINGS_URL) }
+        }
+    }
+}
+
+/** Every video this user reported, each with a way back. */
+@Composable
+private fun ReportedVideos(state: MediaWebState) {
+    var open by remember { mutableStateOf(false) }
+    MenuLink(if (open) "Videos you reported" else "Videos you reported (${state.reportedVideos.size})") { open = !open }
+    if (!open) return
+    state.reportedVideos.take(100).forEach { (id, title) ->
+        Row(
+            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                title.ifBlank { "Untitled video" },
+                fontSize = 14.5.sp, lineHeight = 20.sp, color = SafinaInk,
+                maxLines = 2, overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(onClick = { state.showAgain(id) }) { Text("Show again", fontSize = 14.sp, color = SafinaAccent) }
         }
     }
 }
