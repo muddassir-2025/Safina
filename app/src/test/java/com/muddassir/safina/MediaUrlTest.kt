@@ -49,4 +49,14 @@ class MediaUrlTest {
             "https://example.com/watch?v=1", "https://youtube.com.example.com/watch?v=1", "intent://x"
         ).forEach { assertNull(it, safeMediaUrl(it)) }
     }
+
+    @Test
+    fun restrictedModeChangesOnlyItsOwnFlag() {
+        val pref = "tz=Asia.Calcutta&f5=30000"
+        assertEquals("$pref&f2=8000000", restrictedPref(pref, true))
+        assertEquals(pref, restrictedPref("$pref&f2=8000000", false))
+        assertEquals("$pref&f2=8000010", restrictedPref("f2=10&$pref", true))
+        assertEquals("$pref&f2=10", restrictedPref("$pref&f2=8000010", false))
+        assertEquals("f2=8000000", restrictedPref("", true))
+    }
 }

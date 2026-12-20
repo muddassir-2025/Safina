@@ -28,6 +28,8 @@
     html:not(.safina-own) ytm-reel-shelf-renderer,
     html:not(.safina-own) ytm-shorts-shelf-renderer,
     html:not(.safina-own) ytm-shorts-lockup-view-model,
+    html:not(.safina-own) :is(ytm-rich-section-renderer, ytm-item-section-renderer):has(> ytm-reel-shelf-renderer, > ytm-shorts-shelf-renderer, > grid-shelf-view-model ytm-shorts-lockup-view-model),
+    html:not(.safina-own) grid-shelf-view-model:has(ytm-shorts-lockup-view-model),
     html.safina-no-posts :is(ytm-backstage-post-thread-renderer, ytm-backstage-post-renderer, ytm-post-renderer, ytm-shared-post-renderer),
     html.safina-no-posts :is(ytm-rich-section-renderer, ytm-rich-item-renderer):has(ytm-backstage-post-thread-renderer, ytm-backstage-post-renderer, ytm-post-renderer, ytm-shared-post-renderer),
     html.safina-no-posts yt-tab-shape[tab-title="Posts"],
@@ -74,8 +76,12 @@
   ];
   function addIcons() {
     var logo = document.querySelector('ytm-home-logo');
-    if (!logo) return;
     var group = document.getElementById('safina-icons');
+    if (!logo) {
+      // The open search field replaces the logo.
+      if (group) group.remove();
+      return;
+    }
     if (!group) {
       var svgNs = 'http://www.w3.org/2000/svg';
       group = document.createElement('div');
@@ -97,8 +103,14 @@
       logo.insertAdjacentElement('afterend', group);
     }
     // The open search field needs the same space.
-    var search = document.querySelector('header yt-searchbox');
-    group.classList.toggle('searching', !!search && search.offsetWidth > 0);
+    var bar = logo.parentElement;
+    var searching = [].some.call(bar.querySelectorAll('yt-searchbox, ytm-searchbox, .search-bar, input'), function (field) {
+      return field.offsetWidth > 60;
+    });
+    group.classList.toggle('searching', searching);
+    // The header is dark over a video even in light mode; follow YouTube's own buttons.
+    var content = bar.querySelector('.mobile-topbar-header-content');
+    if (content) group.style.color = getComputedStyle(content.querySelector('button') || content).color;
     function mark(id, on) { document.getElementById(id).classList.toggle('on', on); }
     mark('safina-home', location.pathname === '/');
     mark('safina-subs', location.pathname.indexOf('/feed/subscriptions') === 0);
