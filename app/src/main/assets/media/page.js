@@ -479,6 +479,8 @@
     wanted.sort(function (a, b) { return a.distance - b.distance; });
     wanted.some(function (w) {
       if (scores.has(w.key) || asked.get(w.key) >= 3 || asked.get(w.key) < 0) return false;
+      // What the page keeps but doesn't show, such as random Shorts and recommendations, needs no check.
+      if (w.element && w.element.checkVisibility && !w.element.checkVisibility()) return false;
       // Negative while on its way.
       asked.set(w.key, -1 - (asked.get(w.key) || 0));
       waiting++;

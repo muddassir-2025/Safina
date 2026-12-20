@@ -156,7 +156,8 @@ export function registerRepositoryRoutes(app: Hono<any>) {
           ilike(repoDocuments.title, like),
           ilike(repoDocuments.category, like),
           ilike(repoDocuments.content, like),
-          ilike(profiles.channelName, like)
+          // Inside one channel its name would match every file.
+          author ? undefined : ilike(profiles.channelName, like)
         )!
       );
     }

@@ -122,6 +122,7 @@ await call("PUT", `/repository/channels/author_${tag}/follow`, reader);
 const followed = await follows();
 check("followed channel listed", followed.length === 1 && followed[0].name === `author_${tag}` && followed[0].followers === 1, followed);
 check("channel files", (await call("GET", `${docs}?channel=author_${tag}`)).json.items.length === 2);
+check("a channel's name doesn't match its own files", (await call("GET", `${docs}?channel=author_${tag}&q=author_${tag}`)).json.items.length === 0);
 
 check("only the author edits", (await call("PUT", `${docs}/${id}`, reader, file("X", "Y"))).status === 404);
 check("only the author deletes", (await call("DELETE", `${docs}/${id}`, reader)).status === 404);

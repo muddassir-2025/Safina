@@ -444,7 +444,7 @@ private fun FileCard(file: RepoFile, actions: FileActions) {
                         .clickable { actions.channel(file.author) }
                         .padding(vertical = 12.dp)
                 )
-                Spacer(Modifier.width(6.dp))
+                Text("  ·  ${shortDate(file.createdAt)}", fontSize = 12.sp, color = SafinaMuted, maxLines = 1)
                 HeartAction(file, actions)
             }
         }
@@ -528,8 +528,16 @@ private fun ChannelScreen(
     val scope = rememberCoroutineScope()
     var channel by remember(name) { mutableStateOf<RepoChannel?>(null) }
     var busy by remember { mutableStateOf(false) }
+    // The feed remembers the search while one of its files is open.
+    var query by remember(feed) { mutableStateOf(feed.currentQuery) }
+    val needle = query.trim()
+    LaunchedEffect(feed, needle) {
+        if (needle != feed.currentQuery) {
+            delay(300) // Wait for a pause in typing.
+            feed.load(needle)
+        } else if (feed.items == null) feed.load(needle)
+    }
     LaunchedEffect(feed, token) {
-        if (feed.items == null) feed.load("")
         runCatching { RepositoryApi.channel(name) }.alsoRethrow().onSuccess { channel = it }
     }
     Column(Modifier.fillMaxSize()) {
@@ -560,7 +568,13 @@ private fun ChannelScreen(
                 fontSize = 12.5.sp, color = SafinaMuted, modifier = Modifier.padding(start = 24.dp, bottom = 6.dp)
             )
         }
-        FileList(feed, actions, empty = "This channel has no files.")
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+            SearchInput(query, "Search this channel's files") { query = it }
+        }
+        FileList(
+            feed, actions,
+            empty = if (needle.isEmpty()) "This channel has no files." else "No files match “$needle”."
+        )
     }
 }
 
