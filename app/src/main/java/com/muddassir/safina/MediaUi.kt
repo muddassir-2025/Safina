@@ -10,12 +10,36 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
+import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
@@ -32,68 +56,57 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import android.widget.FrameLayout
 
-private const val SUBSCRIPTIONS_URL = "https://www.youtube.com/feed/subscriptions"
-private const val YOUTUBE_HOST = "www.youtube.com"
+private const val SUBSCRIPTIONS_URL = "https://m.youtube.com/feed/subscriptions"
 
 /**
  * Returns the safe destination URL for a navigation request, or null to block it.
  *
  * Allowed:
- *  - Subscriptions feed and account/profile pages on YouTube
+ *  - Subscriptions feed, channel and account/profile pages on YouTube
  *  - Individual videos (`/watch`) and single Shorts (rewritten to `/watch?v=…`
  *    so the vertical Shorts feed can never be swiped into)
  *  - Google sign-in / account hosts needed to sign in and switch accounts
  *
  * Everything else (YouTube Home, Search, Explore, Trending and external sites)
- * is blocked. Channel pages are allowed because they are reached from the
- * subscriptions feed and contain the subscribed channel's Videos and Posts.
+ * is blocked.
+ *
+ * An allowed URL is returned unchanged, host included. YouTube moves phones
+ * between www. and m.; rewriting the host back made the two redirect each other
+ * forever and left the tab black.
  */
 internal fun safeMediaUrl(raw: String?): String? {
-    val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
+    val uri = runCatching { java.net.URI(raw.orEmpty().substringBefore('#').replace("|", "%7C")) }
+        .getOrNull() ?: return null
     if (uri.scheme != "https" && uri.scheme != "http") return null
     val host = uri.host?.lowercase() ?: return null
-    val normalizedHost = host.removePrefix("www.").removePrefix("m.")
 
-    if (normalizedHost == "youtube.com") {
-        val path = uri.path ?: "/"
-        return when {
-            path == "/feed/subscriptions" ->
-                "https://$YOUTUBE_HOST/feed/subscriptions" + (uri.query?.let { "?$it" } ?: "")
-            path == "/watch" -> {
-                val v = uri.getQueryParameter("v")
-                if (v.isNullOrBlank()) null else "https://$YOUTUBE_HOST/watch?v=$v"
-            }
-            path.startsWith("/shorts/") -> {
-                val id = path.removePrefix("/shorts/").substringBefore('/').substringBefore('?')
-                if (id.isBlank()) null else "https://$YOUTUBE_HOST/watch?v=$id"
-            }
-            path == "/feed/channels" || path.startsWith("/feed/channels/") ||
-                path.startsWith("/@") || path.startsWith("/channel/") ||
-                path.startsWith("/c/") || path.startsWith("/user/") ->
-                "https://$YOUTUBE_HOST$path" + (uri.query?.let { "?$it" } ?: "")
-            // Account/profile pages, sign-in and sign-out.
-            path.startsWith("/post/") ||
-                path == "/feed/you" || path.startsWith("/feed/you/") ||
-                path == "/profile" || path.startsWith("/profile/") ||
-                path == "/account" || path.startsWith("/account/") ||
-                path == "/accounts" || path.startsWith("/accounts/") ||
-                path == "/settings" || path.startsWith("/settings/") ||
-                path.startsWith("/signin") ||
-                path == "/signout" || path == "/logout" ||
-                path == "/ServiceLogin" || path.startsWith("/ServiceLogin") ||
-                path == "/o/oauth2" || path.startsWith("/o/oauth2") ->
-                "https://$YOUTUBE_HOST$path" + (uri.query?.let { "?$it" } ?: "")
-            else -> null
+    if (host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com") {
+        val path = uri.path?.ifEmpty { "/" } ?: "/"
+        if (path.startsWith("/shorts/")) {
+            val id = path.removePrefix("/shorts/").substringBefore('/')
+            return if (id.isBlank()) null else "https://$host/watch?v=$id"
         }
+        val allowed = when {
+            path == "/watch" -> uri.rawQuery.orEmpty().split('&').any { it.startsWith("v=") && it.length > 2 }
+            MEDIA_PATHS.any { path == it || path.startsWith("$it/") } -> true
+            MEDIA_PREFIXES.any { path.startsWith(it) } -> true
+            else -> false
+        }
+        return if (allowed) raw else null
     }
-    if (host == "accounts.google.com" || host == "accounts.youtube.com" ||
-        host == "myaccount.google.com" || host == "consent.youtube.com" ||
-        host == "consent.google.com" || host == "policies.google.com"
-    ) {
-        return raw
-    }
-    return null
+    return if (host in MEDIA_ACCOUNT_HOSTS) raw else null
 }
+
+private val MEDIA_PATHS = listOf(
+    "/feed/subscriptions", "/feed/channels", "/feed/you",
+    "/profile", "/account", "/accounts", "/settings",
+    "/signout", "/logout", "/o/oauth2"
+)
+private val MEDIA_PREFIXES = listOf("/@", "/channel/", "/c/", "/user/", "/post/", "/signin", "/ServiceLogin")
+private val MEDIA_ACCOUNT_HOSTS = setOf(
+    "accounts.google.com", "accounts.youtube.com", "myaccount.google.com",
+    "consent.youtube.com", "consent.google.com", "policies.google.com"
+)
 
 private fun isAllowedShortsSource(raw: String): Boolean {
     val path = runCatching { Uri.parse(raw).path.orEmpty() }.getOrDefault("")
@@ -102,6 +115,16 @@ private fun isAllowedShortsSource(raw: String): Boolean {
         path.startsWith("/c/") || path.startsWith("/user/")
 }
 
+private const val SIGN_IN_URL = "https://accounts.google.com/ServiceLogin?service=youtube&continue=" +
+    "https%3A%2F%2Fm.youtube.com%2Fsignin%3Faction_handle_signin%3Dtrue%26app%3Dm%26next%3D%252Ffeed%252Fsubscriptions"
+
+private fun isSubscriptions(url: String?) = url?.contains("youtube.com/feed/subscriptions") == true
+
+/** YouTube sets LOGIN_INFO only for a signed-in session. */
+private fun signedInToYouTube(): Boolean =
+    CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty()
+        .split(';').any { it.trim().startsWith("LOGIN_INFO=") }
+
 private val CLEANUP_JS = """
 (function() {
   if (window.__safinaMediaClean) return;
@@ -109,7 +132,6 @@ private val CLEANUP_JS = """
   var style = document.createElement('style');
   style.id = 'safina-media-style';
   style.textContent = [
-    'html, body, ytm-app, #app, ytm-watch { background: #0b0b0b !important; }',
     '/* Hide recommendation shelves, related videos, comments and end screens */',
     'ytm-watch-next-secondary-results-renderer,',
     'ytd-watch-next-secondary-results-renderer,',
@@ -117,6 +139,8 @@ private val CLEANUP_JS = """
     'ytm-item-section-renderer[section-identifier="related"],',
     'ytm-item-section-renderer[section-identifier="watch-next-secondary-results"],',
     'ytm-reel-shelf-renderer, ytm-shorts-lockup-view-model, ytm-shorts-shelf-renderer,',
+    'ytm-single-column-watch-next-results-renderer ytm-item-section-renderer:has(ytm-video-with-context-renderer, ytm-compact-video-renderer, yt-lockup-view-model),',
+    'ytm-watch yt-video-metadata-carousel-view-model,',
     'ytm-comments-entry-point-header-renderer, ytm-comment-section-renderer,',
     'ytm-comment-thread-renderer, ytm-engagement-panel-section-list-renderer,',
     'ytm-promoted-video-renderer, ytm-companion-slot-renderer, #player-ads,',
@@ -133,7 +157,7 @@ private val CLEANUP_JS = """
     'button[aria-label*="Search" i], a[aria-label*="Search" i],',
     'a[href^="/results"], ytm-mobile-topbar-renderer a[href="/"],',
     'ytm-mobile-topbar-renderer button[aria-label*="Search" i] { display: none !important; }',
-    'ytm-watch ytm-single-column-watch-next-results-renderer { min-height: 55vh !important; background: #0b0b0b !important; }',
+    'ytm-watch ytm-single-column-watch-next-results-renderer { min-height: 55vh !important; }',
     'ytm-watch #player-container, ytm-watch ytm-player { background: #000 !important; }'
   ].join('\n');
   (document.head || document.documentElement).appendChild(style);
@@ -142,7 +166,6 @@ private val CLEANUP_JS = """
       document.querySelectorAll(
         'ytm-watch-next-secondary-results-renderer, ytd-watch-next-secondary-results-renderer, ytm-reel-shelf-renderer, ytm-comments-entry-point-header-renderer, ytm-comment-section-renderer, ytm-pivot-bar-renderer, ytm-search-button-renderer, a[href^="/results"]'
       ).forEach(function(el) { el.style.display = 'none'; });
-      document.body && (document.body.style.background = '#0b0b0b');
     } catch (e) {}
   }
   clean();
@@ -160,7 +183,7 @@ private val CLEANUP_JS = """
           var allowedSource = source === '/feed/subscriptions' || source === '/feed/channels' ||
             source.indexOf('/@') === 0 || source.indexOf('/channel/') === 0 ||
             source.indexOf('/c/') === 0 || source.indexOf('/user/') === 0;
-          if (id && allowedSource) { e.preventDefault(); e.stopPropagation(); location.href = 'https://www.youtube.com/watch?v=' + id; }
+          if (id && allowedSource) { e.preventDefault(); e.stopPropagation(); location.href = location.origin + '/watch?v=' + id; }
           else if (id) { e.preventDefault(); e.stopPropagation(); }
         } else if (['/results', '/feed/home', '/feed/explore', '/feed/trending', '/'].indexOf(u.pathname) >= 0) {
           e.preventDefault(); e.stopPropagation();
@@ -180,10 +203,29 @@ class MediaWebState(private val context: Context) {
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
     private var customViewDialog: Dialog? = null
-    var currentUrl: String = SUBSCRIPTIONS_URL
+    private var currentUrl: String = SUBSCRIPTIONS_URL
+
+    /** True until the first page of a load has something to show. */
+    var loading by mutableStateOf(true)
         private set
-    var canGoBack: Boolean = false
+
+    /** Message for a page that could not load; null while the page is usable. */
+    var error by mutableStateOf<String?>(null)
         private set
+
+    /** YouTube answers a signed-out Subscriptions request with an empty page, so the app asks instead. */
+    var needsSignIn by mutableStateOf(false)
+        private set
+
+    private fun updateSignIn(url: String?) {
+        needsSignIn = isSubscriptions(url) && !signedInToYouTube()
+    }
+
+    fun signIn() {
+        needsSignIn = false
+        loading = true
+        webView?.loadUrl(SIGN_IN_URL)
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     fun obtain(): WebView {
@@ -243,7 +285,14 @@ class MediaWebState(private val context: Context) {
                     ))
                 }
                 dialog.setContentView(container)
-                dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                dialog.window?.let { window ->
+                    window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                    WindowCompat.setDecorFitsSystemWindows(window, false)
+                    WindowCompat.getInsetsController(window, container).apply {
+                        systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                        hide(WindowInsetsCompat.Type.systemBars())
+                    }
+                }
                 dialog.setOnDismissListener { exitCustomView(notify = true) }
                 customView = view
                 customViewCallback = callback
@@ -292,16 +341,47 @@ class MediaWebState(private val context: Context) {
                     return
                 }
                 currentUrl = safe
-                canGoBack = view.canGoBack()
+                error = null
+                loading = true
+                needsSignIn = false
                 if (safe != raw) {
                     view.loadUrl(safe)
                 }
             }
 
+            override fun onPageCommitVisible(view: WebView, url: String?) {
+                super.onPageCommitVisible(view, url)
+                loading = false
+                view.evaluateJavascript(CLEANUP_JS, null)
+            }
+
+            override fun onReceivedError(
+                view: WebView,
+                request: WebResourceRequest,
+                failure: WebResourceError
+            ) {
+                if (!request.isForMainFrame) return
+                loading = false
+                error = when (failure.errorCode) {
+                    ERROR_HOST_LOOKUP, ERROR_CONNECT, ERROR_IO, ERROR_TIMEOUT ->
+                        "You're offline. Media needs an internet connection."
+                    else -> "YouTube couldn't be loaded."
+                }
+            }
+
+            override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
+                // Without this the whole app is killed together with the page.
+                discardView()
+                loading = false
+                error = "The page stopped working."
+                return true
+            }
+
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
                 enforce(view, url)
-                canGoBack = view.canGoBack()
+                loading = false
+                updateSignIn(url)
                 view.evaluateJavascript(CLEANUP_JS, null)
                 CookieManager.getInstance().flush()
             }
@@ -316,27 +396,33 @@ class MediaWebState(private val context: Context) {
                     return
                 }
                 currentUrl = safe
-                canGoBack = view.canGoBack()
+                if (!loading) updateSignIn(raw)
                 if (safe != raw) view.loadUrl(safe)
             }
         }
         view.loadUrl(SUBSCRIPTIONS_URL)
         webView = view
         currentUrl = SUBSCRIPTIONS_URL
-        canGoBack = false
         return view
     }
 
     /** Called when the Media destination is selected again. */
     fun onMediaShown() {
-        val view = webView ?: return
-        // Keep an allowed video that the user is watching; otherwise start at Subscriptions.
-        if (!currentUrl.contains("/watch")) view.loadUrl(SUBSCRIPTIONS_URL)
+        if (error != null) retry()
     }
 
-    fun handleBack() {
-        val view = webView ?: return
-        if (view.canGoBack()) view.goBack() else view.loadUrl(SUBSCRIPTIONS_URL)
+    fun retry() {
+        error = null
+        loading = true
+        webView?.loadUrl(currentUrl)
+    }
+
+    /** Goes back one page. Returns false at the start, so the caller can leave Media. */
+    fun handleBack(): Boolean {
+        val view = webView ?: return false
+        if (error != null || needsSignIn || !view.canGoBack()) return false
+        view.goBack()
+        return true
     }
 
     fun flush() {
@@ -368,6 +454,20 @@ class MediaWebState(private val context: Context) {
         if (notify) runCatching { callback?.onCustomViewHidden() }
     }
 
+    private fun discardView() {
+        exitCustomView(notify = false)
+        webView?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+        }
+        webView = null
+        generation++
+    }
+
+    /** Changes when the WebView had to be replaced, so the screen attaches the new one. */
+    var generation by mutableIntStateOf(0)
+        private set
+
     fun destroy() {
         exitCustomView(notify = true)
         webView?.let { view ->
@@ -384,8 +484,8 @@ class MediaWebState(private val context: Context) {
 }
 
 @Composable
-fun MediaScreen(webState: MediaWebState) {
-    BackHandler(enabled = true) { webState.handleBack() }
+fun MediaScreen(webState: MediaWebState, onExit: () -> Unit) {
+    BackHandler(enabled = true) { if (!webState.handleBack()) onExit() }
     var webViewReady by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current
     LaunchedEffect(Unit) {
@@ -406,16 +506,63 @@ fun MediaScreen(webState: MediaWebState) {
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
+    val error = webState.error
     Box(
         Modifier
             .fillMaxSize()
+            .background(LocalSafinaPalette.current.backdropBottom)
             .statusBarsPadding()
     ) {
         if (webViewReady) {
-            AndroidView(
-                modifier = Modifier.fillMaxSize(),
-                factory = { webState.obtain() }
-            )
+            key(webState.generation) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { webState.obtain() }
+                )
+            }
+        }
+        if (error != null || webState.loading || webState.needsSignIn) {
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .background(LocalSafinaPalette.current.backdropBottom)
+                    .padding(32.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                if (error == null && webState.needsSignIn) {
+                    Text(
+                        "Your YouTube subscriptions",
+                        fontSize = 20.sp,
+                        color = SafinaInk,
+                        fontFamily = FontFamily.Serif,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "Sign in to YouTube to watch only the channels you follow, without Home, Shorts or Search.",
+                        fontSize = 13.5.sp,
+                        lineHeight = 20.sp,
+                        color = SafinaMuted,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(Modifier.height(18.dp))
+                    Button(
+                        onClick = { webState.signIn() },
+                        colors = ButtonDefaults.buttonColors(containerColor = SafinaInk, contentColor = SafinaOnInk)
+                    ) { Text("Sign in to YouTube", fontSize = 14.sp) }
+                } else if (error == null) {
+                    CircularProgressIndicator(color = SafinaAccent, strokeWidth = 2.5.dp, modifier = Modifier.size(30.dp))
+                    Spacer(Modifier.height(14.dp))
+                    Text("Loading Media…", fontSize = 13.sp, color = SafinaMuted)
+                } else {
+                    Text(error, fontSize = 15.sp, color = SafinaInk, textAlign = TextAlign.Center)
+                    Spacer(Modifier.height(10.dp))
+                    TextButton(onClick = { webState.retry() }) {
+                        Text("Try again", fontSize = 14.sp, color = SafinaAccent)
+                    }
+                }
+            }
         }
     }
 }

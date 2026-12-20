@@ -513,7 +513,7 @@ fun ZikrApp() {
                                     }
                                 }
                             )
-                            AppTab.Media -> MediaScreen(mediaWeb)
+                            AppTab.Media -> MediaScreen(mediaWeb, onExit = { currentTab = AppTab.Home })
                         }
                     }
                     SafinaBottomBar(current = currentTab, onSelect = { currentTab = it })

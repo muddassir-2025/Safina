@@ -17,6 +17,7 @@
         android:theme="@style/Theme.Safina">
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboard|keyboardHidden"
             android:exported="true"
             android:label="@string/app_name"
             android:launchMode="singleTask"
