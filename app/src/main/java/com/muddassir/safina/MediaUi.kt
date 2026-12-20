@@ -26,6 +26,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -59,23 +67,28 @@ import android.widget.FrameLayout
 
 private const val SUBSCRIPTIONS_URL = "https://m.youtube.com/feed/subscriptions"
 
+/** YouTube's Settings; its first entry is Switch account. */
+private const val SETTINGS_URL = "https://m.youtube.com/select_site"
+
+/** The gear that page.js adds next to the YouTube logo opens this. */
+private const val MENU_URL = "safina://media"
+
+/** What the user lets into Media. Subscriptions, channels and account pages are always there. */
+internal data class MediaRules(
+    val search: Boolean = false,
+    val home: Boolean = false,
+    /** Shorts of channels the user follows or opened; never YouTube's own Shorts feed. */
+    val shorts: Boolean = true
+)
+
 /**
- * Returns the safe destination URL for a navigation request, or null to block it.
- *
- * Allowed:
- *  - Subscriptions feed, channel and account/profile pages on YouTube
- *  - Individual videos (`/watch`) and single Shorts (rewritten to `/watch?v=…`
- *    so the vertical Shorts feed can never be swiped into)
- *  - Google sign-in / account hosts needed to sign in and switch accounts
- *
- * Everything else (YouTube Home, Search, Explore, Trending and external sites)
- * is blocked.
+ * Returns [raw] if Media may open it, or null to block it.
  *
  * An allowed URL is returned unchanged, host included. YouTube moves phones
  * between www. and m.; rewriting the host back made the two redirect each other
  * forever and left the tab black.
  */
-internal fun safeMediaUrl(raw: String?): String? {
+internal fun safeMediaUrl(raw: String?, rules: MediaRules = MediaRules()): String? {
     val uri = runCatching { java.net.URI(raw.orEmpty().substringBefore('#').replace("|", "%7C")) }
         .getOrNull() ?: return null
     if (uri.scheme != "https" && uri.scheme != "http") return null
@@ -83,11 +96,10 @@ internal fun safeMediaUrl(raw: String?): String? {
 
     if (host == "youtube.com" || host == "www.youtube.com" || host == "m.youtube.com") {
         val path = uri.path?.ifEmpty { "/" } ?: "/"
-        if (path.startsWith("/shorts/")) {
-            val id = path.removePrefix("/shorts/").substringBefore('/')
-            return if (id.isBlank()) null else "https://$host/watch?v=$id"
-        }
         val allowed = when {
+            path == "/" -> rules.home
+            path == "/results" -> rules.search
+            path.startsWith("/shorts/") -> rules.shorts && path.length > "/shorts/".length
             path == "/watch" -> uri.rawQuery.orEmpty().split('&').any { it.startsWith("v=") && it.length > 2 }
             MEDIA_PATHS.any { path == it || path.startsWith("$it/") } -> true
             MEDIA_PREFIXES.any { path.startsWith(it) } -> true
@@ -101,7 +113,7 @@ internal fun safeMediaUrl(raw: String?): String? {
 private val MEDIA_PATHS = listOf(
     "/feed/subscriptions", "/feed/channels", "/feed/you",
     "/profile", "/account", "/accounts", "/settings",
-    "/signout", "/logout", "/o/oauth2"
+    "/select_site", "/signout", "/logout", "/o/oauth2"
 )
 private val MEDIA_PREFIXES = listOf("/@", "/channel/", "/c/", "/user/", "/post/", "/signin", "/ServiceLogin")
 private val MEDIA_ACCOUNT_HOSTS = setOf(
@@ -109,9 +121,14 @@ private val MEDIA_ACCOUNT_HOSTS = setOf(
     "consent.youtube.com", "consent.google.com", "policies.google.com"
 )
 
+private fun isHome(raw: String): Boolean = Uri.parse(raw).let {
+    it.host?.endsWith("youtube.com") == true && it.path.orEmpty() in setOf("", "/")
+}
+
 private fun isAllowedShortsSource(raw: String): Boolean {
     val path = runCatching { Uri.parse(raw).path.orEmpty() }.getOrDefault("")
-    return path == "/feed/subscriptions" || path == "/feed/channels" ||
+    // From one Short, page.js only moves to another of the same list.
+    return path.startsWith("/feed/subscriptions") || path == "/feed/channels" || path.startsWith("/shorts/") ||
         path.startsWith("/@") || path.startsWith("/channel/") ||
         path.startsWith("/c/") || path.startsWith("/user/")
 }
@@ -125,84 +142,6 @@ private fun isSubscriptions(url: String?) = url?.contains("youtube.com/feed/subs
 private fun signedInToYouTube(): Boolean =
     CookieManager.getInstance().getCookie("https://m.youtube.com").orEmpty()
         .split(';').any { it.trim().startsWith("LOGIN_INFO=") }
-
-private val CLEANUP_JS = """
-(function() {
-  if (window.__safinaMediaClean) return;
-  window.__safinaMediaClean = true;
-  var style = document.createElement('style');
-  style.id = 'safina-media-style';
-  style.textContent = [
-    '/* Hide recommendation shelves, related videos, comments and end screens */',
-    'ytm-watch-next-secondary-results-renderer,',
-    'ytd-watch-next-secondary-results-renderer,',
-    'ytd-watch-flexy #secondary,',
-    'ytm-item-section-renderer[section-identifier="related"],',
-    'ytm-item-section-renderer[section-identifier="watch-next-secondary-results"],',
-    'ytm-reel-shelf-renderer, ytm-shorts-lockup-view-model, ytm-shorts-shelf-renderer,',
-    'ytm-single-column-watch-next-results-renderer ytm-item-section-renderer:has(ytm-video-with-context-renderer, ytm-compact-video-renderer, yt-lockup-view-model),',
-    'ytm-watch yt-video-metadata-carousel-view-model,',
-    'ytm-comments-entry-point-header-renderer, ytm-comment-section-renderer,',
-    'ytm-comment-thread-renderer, ytm-engagement-panel-section-list-renderer,',
-    'ytm-promoted-video-renderer, ytm-companion-slot-renderer, #player-ads,',
-    'ytm-statement-banner-renderer, ytm-chip-cloud-renderer, ytm-explore-shelf-renderer,',
-    '.ytp-ce-element, .ytp-endscreen-content, .ytp-pause-overlay { display: none !important; }',
-    '/* Only Subscriptions + account: hide YouTube bottom nav and search entry points */',
-    'ytm-pivot-bar-renderer, ytm-pivot-bar-item-renderer,',
-    'ytd-guide-entry-renderer a[href="/"], ytd-guide-entry-renderer a[href^="/feed/home"],',
-    'ytd-guide-entry-renderer a[href^="/feed/explore"], ytd-guide-entry-renderer a[href^="/shorts"],',
-    'ytd-guide-entry-renderer a[href^="/results"], ytd-mini-guide-entry-renderer a[href="/"],',
-    'ytd-mini-guide-entry-renderer a[href^="/shorts"], ytd-mini-guide-entry-renderer a[href^="/results"],',
-    'ytd-searchbox, ytd-topbar-logo,',
-    'ytm-search-button-renderer, ytm-searchbox, ytm-search-history,',
-    'button[aria-label*="Search" i], a[aria-label*="Search" i],',
-    'a[href^="/results"], ytm-mobile-topbar-renderer a[href="/"],',
-    'ytm-mobile-topbar-renderer button[aria-label*="Search" i] { display: none !important; }',
-    'ytm-watch ytm-single-column-watch-next-results-renderer { min-height: 55vh !important; }',
-    '/* The page runs under the floating bar; this keeps its last row reachable */',
-    'body { padding-bottom: 130px !important; }',
-    'ytm-watch #player-container, ytm-watch ytm-player { background: #000 !important; }'
-  ].join('\n');
-  (document.head || document.documentElement).appendChild(style);
-  function clean() {
-    try {
-      document.querySelectorAll(
-        'ytm-watch-next-secondary-results-renderer, ytd-watch-next-secondary-results-renderer, ytm-reel-shelf-renderer, ytm-comments-entry-point-header-renderer, ytm-comment-section-renderer, ytm-pivot-bar-renderer, ytm-search-button-renderer, a[href^="/results"]'
-      ).forEach(function(el) { el.style.display = 'none'; });
-    } catch (e) {}
-  }
-  clean();
-  setInterval(clean, 1000);
-  // Rewrite Shorts taps to normal watch pages so a single Short plays without the vertical feed.
-  document.addEventListener('click', function(e) {
-    try {
-      // The YouTube logo leads to Subscriptions, since Home is blocked.
-      if (e.target && e.target.closest && e.target.closest('ytm-home-logo, #home-icon, .mobile-topbar-logo')) {
-        e.preventDefault(); e.stopImmediatePropagation();
-        if (location.pathname === '/feed/subscriptions') window.scrollTo(0, 0);
-        else location.href = location.origin + '/feed/subscriptions';
-        return;
-      }
-      var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
-      if (!a) return;
-      var u = new URL(a.href, location.href);
-        if (u.hostname.replace(/^www\./, '').replace(/^m\./, '') === 'youtube.com') {
-        if (u.pathname.indexOf('/shorts/') === 0) {
-          var id = u.pathname.split('/')[2];
-          var source = location.pathname;
-          var allowedSource = source === '/feed/subscriptions' || source === '/feed/channels' ||
-            source.indexOf('/@') === 0 || source.indexOf('/channel/') === 0 ||
-            source.indexOf('/c/') === 0 || source.indexOf('/user/') === 0;
-          if (id && allowedSource) { e.preventDefault(); e.stopPropagation(); location.href = location.origin + '/watch?v=' + id; }
-          else if (id) { e.preventDefault(); e.stopPropagation(); }
-        } else if (['/results', '/feed/home', '/feed/explore', '/feed/trending', '/'].indexOf(u.pathname) >= 0) {
-          e.preventDefault(); e.stopPropagation();
-        }
-      }
-    } catch (err) {}
-  }, true);
-})();
-""".trimIndent()
 
 /**
  * Owns the one WebView used by the Media tab so that switching tabs does not
@@ -229,6 +168,43 @@ class MediaWebState(private val context: Context) {
 
     private fun updateSignIn(url: String?) {
         needsSignIn = isSubscriptions(url) && !signedInToYouTube()
+    }
+
+    private val prefs = context.getSharedPreferences("media", Context.MODE_PRIVATE)
+    private val pageScript by lazy { context.assets.open("media/page.js").bufferedReader().use { it.readText() } }
+
+    internal var rules by mutableStateOf(
+        MediaRules().let {
+            MediaRules(
+                prefs.getBoolean("search", it.search), prefs.getBoolean("home", it.home),
+                prefs.getBoolean("shorts", it.shorts)
+            )
+        }
+    )
+        private set
+
+    var menuOpen by mutableStateOf(false)
+
+    internal fun changeRules(next: MediaRules) {
+        rules = next
+        prefs.edit().putBoolean("search", next.search).putBoolean("home", next.home)
+            .putBoolean("shorts", next.shorts).apply()
+        val view = webView ?: return
+        if (safeMediaUrl(currentUrl, next) == null) view.loadUrl(SUBSCRIPTIONS_URL) else applyRules(view)
+    }
+
+    private fun applyRules(view: WebView) {
+        val r = rules
+        view.evaluateJavascript(
+            "window.__safinaRules={search:${r.search},home:${r.home},shorts:${r.shorts}};$pageScript",
+            null
+        )
+    }
+
+    /** Opens one of the places listed in the menu. */
+    fun open(url: String) {
+        menuOpen = false
+        webView?.loadUrl(url)
     }
 
     private var dark = false
@@ -336,15 +312,13 @@ class MediaWebState(private val context: Context) {
             }
         }
         view.webViewClient = object : WebViewClient() {
-            private fun enforce(view: WebView, url: String?) {
-                val raw = url ?: return
-                if (raw.startsWith("about:blank")) return
-                val safe = safeMediaUrl(raw)
-                if (safe == null) {
-                    if (view.canGoBack()) view.goBack() else view.loadUrl(SUBSCRIPTIONS_URL)
-                } else if (safe != raw) {
-                    view.loadUrl(safe)
-                }
+            private fun blocked(raw: String): Boolean =
+                safeMediaUrl(raw, rules) == null ||
+                    (raw.contains("youtube.com/shorts/") && !isAllowedShortsSource(currentUrl))
+
+            private fun leave(view: WebView, raw: String) {
+                // Signing in and switching accounts end on Home.
+                if (!isHome(raw) && view.canGoBack()) view.goBack() else view.loadUrl(SUBSCRIPTIONS_URL)
             }
 
             override fun shouldOverrideUrlLoading(
@@ -352,38 +326,33 @@ class MediaWebState(private val context: Context) {
                 request: WebResourceRequest
             ): Boolean {
                 val raw = request.url.toString()
-                if (raw.contains("/shorts/") && !isAllowedShortsSource(currentUrl)) return true
-                val safe = safeMediaUrl(raw)
-                if (safe == null) return true
-                if (safe != raw) {
-                    view.loadUrl(safe)
+                if (raw == MENU_URL) {
+                    menuOpen = true
                     return true
                 }
-                return false
+                if (!request.isForMainFrame || !blocked(raw)) return false
+                if (isHome(raw)) view.loadUrl(SUBSCRIPTIONS_URL)
+                return true
             }
 
             override fun onPageStarted(view: WebView, url: String?, favicon: Bitmap?) {
                 super.onPageStarted(view, url, favicon)
                 val raw = url ?: SUBSCRIPTIONS_URL
-                val safe = safeMediaUrl(raw)
                 if (raw.startsWith("about:blank")) return
-                if (safe == null) {
-                    enforce(view, raw)
+                if (blocked(raw)) {
+                    leave(view, raw)
                     return
                 }
-                currentUrl = safe
+                currentUrl = raw
                 error = null
                 loading = true
                 needsSignIn = false
-                if (safe != raw) {
-                    view.loadUrl(safe)
-                }
             }
 
             override fun onPageCommitVisible(view: WebView, url: String?) {
                 super.onPageCommitVisible(view, url)
                 loading = false
-                view.evaluateJavascript(CLEANUP_JS, null)
+                applyRules(view)
             }
 
             override fun onReceivedError(
@@ -410,25 +379,26 @@ class MediaWebState(private val context: Context) {
 
             override fun onPageFinished(view: WebView, url: String?) {
                 super.onPageFinished(view, url)
-                enforce(view, url)
                 loading = false
                 updateSignIn(url)
-                view.evaluateJavascript(CLEANUP_JS, null)
+                applyRules(view)
                 CookieManager.getInstance().flush()
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 val raw = url ?: return
+                if (raw.startsWith("about:blank")) return
                 // Single-page history changes do not always hit shouldOverrideUrlLoading.
-                val safe = safeMediaUrl(raw)
-                if (safe == null) {
-                    enforce(view, raw)
+                if (blocked(raw)) {
+                    leave(view, raw)
                     return
                 }
-                currentUrl = safe
-                if (!loading) updateSignIn(raw)
-                if (safe != raw) view.loadUrl(safe)
+                currentUrl = raw
+                if (!loading) {
+                    updateSignIn(raw)
+                    applyRules(view)
+                }
             }
         }
         loading = true
@@ -572,7 +542,7 @@ fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
                     )
                     Spacer(Modifier.height(8.dp))
                     Text(
-                        "Sign in to YouTube to watch only the channels you follow, without Home, Shorts or Search.",
+                        "Sign in to YouTube to watch the channels you follow, without the distractions.",
                         fontSize = 13.5.sp,
                         lineHeight = 20.sp,
                         color = SafinaMuted,
@@ -597,4 +567,53 @@ fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
             }
         }
     }
+    if (webState.menuOpen) MediaMenu(webState)
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun MediaMenu(state: MediaWebState) {
+    val rules = state.rules
+    ModalBottomSheet(
+        onDismissRequest = { state.menuOpen = false },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = SafinaSurface
+    ) {
+        Column(Modifier.verticalScroll(rememberScrollState()).padding(bottom = 12.dp)) {
+            MenuHeading("Protection")
+            SettingsToggleRow("Search", "Find any video on YouTube", rules.search) {
+                state.changeRules(rules.copy(search = !rules.search))
+            }
+            SettingsToggleRow("Home feed", "YouTube's recommendations, with an icon at the top", rules.home) {
+                state.changeRules(rules.copy(home = !rules.home))
+            }
+            SettingsToggleRow("Shorts", "Only Shorts of the channels you open or follow, never random ones", rules.shorts) {
+                state.changeRules(rules.copy(shorts = !rules.shorts))
+            }
+            MenuHeading("Account")
+            MenuLink("Switch account and YouTube settings") { state.open(SETTINGS_URL) }
+        }
+    }
+}
+
+@Composable
+private fun MenuHeading(text: String) {
+    Text(
+        text,
+        fontSize = 13.sp,
+        color = SafinaMuted,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 2.dp)
+    )
+}
+
+@Composable
+private fun MenuLink(label: String, onClick: () -> Unit) {
+    Text(
+        label,
+        fontSize = 17.sp,
+        color = SafinaInk,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 16.dp)
+    )
 }

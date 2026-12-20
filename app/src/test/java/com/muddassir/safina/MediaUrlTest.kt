@@ -15,13 +15,26 @@ class MediaUrlTest {
             "https://m.youtube.com/watch?v=abc123&pp=xyz",
             "https://m.youtube.com/@channel/videos",
             "https://m.youtube.com/feed/subscriptions#dialog",
+            "https://m.youtube.com/feed/you",
+            "https://m.youtube.com/select_site",
             "https://accounts.google.com/ServiceLogin?continue=https%3A%2F%2Fm.youtube.com"
         ).forEach { assertEquals(it, safeMediaUrl(it)) }
     }
 
     @Test
-    fun shortsOpenAsASingleVideoOnTheSameHost() {
-        assertEquals("https://m.youtube.com/watch?v=abc", safeMediaUrl("https://m.youtube.com/shorts/abc?feature=x"))
+    fun togglesDecideSearchHomeAndShorts() {
+        val none = MediaRules(search = false, home = false, shorts = false)
+        mapOf(
+            "https://m.youtube.com/results?search_query=a" to none.copy(search = true),
+            "https://m.youtube.com/" to none.copy(home = true),
+            "https://m.youtube.com/shorts/abc?feature=x" to none.copy(shorts = true)
+        ).forEach { (url, on) ->
+            assertNull(url, safeMediaUrl(url, none))
+            assertEquals(url, safeMediaUrl(url, on))
+        }
+        // The endless Shorts feed itself stays blocked.
+        assertNull(safeMediaUrl("https://m.youtube.com/shorts", MediaRules()))
+        assertNull(safeMediaUrl("https://m.youtube.com/shorts/", MediaRules()))
     }
 
     @Test

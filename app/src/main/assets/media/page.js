@@ -1,0 +1,179 @@
+/* Runs inside YouTube's pages in the Media tab. The app sets window.__safinaRules first:
+   { search, home, shorts }, all booleans. Running it again only re-applies the rules. */
+(function () {
+  if (window.__safinaSync) { window.__safinaSync(); return; }
+
+  var style = document.createElement('style');
+  style.id = 'safina-media-style';
+  style.textContent = `
+    /* Recommendations, comments, end screens and ads */
+    ytm-watch-next-secondary-results-renderer, ytd-watch-next-secondary-results-renderer,
+    ytd-watch-flexy #secondary,
+    ytm-item-section-renderer[section-identifier="related"],
+    ytm-item-section-renderer[section-identifier="watch-next-secondary-results"],
+    ytm-single-column-watch-next-results-renderer ytm-item-section-renderer:has(ytm-video-with-context-renderer, ytm-compact-video-renderer, yt-lockup-view-model),
+    ytm-watch yt-video-metadata-carousel-view-model,
+    ytm-comments-entry-point-header-renderer, ytm-comment-section-renderer,
+    ytm-comment-thread-renderer, ytm-engagement-panel-section-list-renderer,
+    ytm-promoted-video-renderer, ytm-companion-slot-renderer, #player-ads,
+    ytm-statement-banner-renderer, ytm-chip-cloud-renderer, ytm-explore-shelf-renderer,
+    .ytp-ce-element, .ytp-endscreen-content, .ytp-pause-overlay,
+    /* YouTube's own navigation; the app's menu replaces it */
+    ytm-pivot-bar-renderer, ytd-guide-renderer, ytd-mini-guide-renderer, ytd-topbar-logo,
+    /* Shorts appear only where they come from channels the user chose */
+    html:not(.safina-own) ytm-reel-shelf-renderer,
+    html:not(.safina-own) ytm-shorts-shelf-renderer,
+    html:not(.safina-own) ytm-shorts-lockup-view-model,
+    html.safina-no-search ytd-searchbox,
+    html.safina-no-search ytm-search-button-renderer,
+    html.safina-no-search ytm-searchbox,
+    html.safina-no-search yt-searchbox,
+    html.safina-no-search ytm-search-history,
+    html.safina-no-search button[aria-label*="Search" i],
+    html.safina-no-search a[aria-label*="Search" i],
+    html.safina-no-search a[href^="/results"],
+    yt-shorts-suggested-action-view-model,
+    html.safina-short button-view-model:has(button[aria-label*="comment" i]) { display: none !important; }
+    ytm-watch ytm-single-column-watch-next-results-renderer { min-height: 55vh !important; }
+    ytm-watch #player-container, ytm-watch ytm-player { background: #000 !important; }
+    /* The page runs under the floating bar; this keeps its last row reachable */
+    html:not(.safina-short) body { padding-bottom: 130px !important; }
+    html.safina-short .ytReelPlayerOverlayViewModelHorizontalContainer { transform: translateY(-96px); }
+    html.safina-short shorts-page, html.safina-short shorts-page * { touch-action: none !important; }
+    .safina-icon { width: 42px; height: 48px; padding: 12px 9px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
+    .safina-icon.on, #safina-gear { opacity: 1; }
+    .safina-icon svg { width: 24px; height: 24px; display: block; fill: currentColor; }
+    html.safina-no-home #safina-home { display: none; }
+  `;
+  (document.head || document.documentElement).appendChild(style);
+
+  function rules() { return window.__safinaRules || {}; }
+  function shortId(path) { return path.indexOf('/shorts/') === 0 ? path.split('/')[2] || null : null; }
+  function isOwnList(path) {
+    return /^\/(feed\/subscriptions|feed\/channels|@|channel\/|c\/|user\/)/.test(path);
+  }
+
+  var ICONS = [
+    ['safina-home', 'Home', 'M12 3 3 10.2V21h6.5v-6h5v6H21V10.2z'],
+    ['safina-subs', 'Subscriptions', 'M5 3h14v1.8H5zM3 6.6h18v1.8H3zM2 10.2h20V21H2zm8 2.4v6l5.2-3z'],
+    ['safina-gear', 'Media settings', 'M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z']
+  ];
+  function addIcons() {
+    var last = document.querySelector('ytm-home-logo');
+    if (!last) return;
+    var svgNs = 'http://www.w3.org/2000/svg';
+    ICONS.forEach(function (icon) {
+      var button = document.getElementById(icon[0]);
+      if (!button) {
+        button = document.createElement('button');
+        button.id = icon[0];
+        button.className = 'safina-icon';
+        button.setAttribute('aria-label', icon[1]);
+        var svg = document.createElementNS(svgNs, 'svg');
+        svg.setAttribute('viewBox', '0 0 24 24');
+        var path = document.createElementNS(svgNs, 'path');
+        path.setAttribute('d', icon[2]);
+        path.setAttribute('fill-rule', 'evenodd');
+        svg.appendChild(path);
+        button.appendChild(svg);
+        last.insertAdjacentElement('afterend', button);
+      }
+      last = button;
+    });
+    document.getElementById('safina-home').classList.toggle('on', location.pathname === '/');
+    document.getElementById('safina-subs').classList.toggle('on', location.pathname.indexOf('/feed/subscriptions') === 0);
+  }
+
+  /* ---------------- Shorts: one at a time, from the list they were opened in ---------------- */
+
+  var locked = shortId(location.pathname);
+
+  function savedList() {
+    try { return JSON.parse(sessionStorage.getItem('safinaShorts')) || []; } catch (e) { return []; }
+  }
+  function saveList() {
+    var ids = [];
+    document.querySelectorAll('a[href*="/shorts/"]').forEach(function (a) {
+      var id = shortId(new URL(a.href, location.href).pathname);
+      if (id && ids.indexOf(id) < 0) ids.push(id);
+    });
+    try { sessionStorage.setItem('safinaShorts', JSON.stringify(ids)); } catch (e) {}
+  }
+  function step(by) {
+    var ids = savedList(), at = ids.indexOf(locked);
+    if (at < 0 || !ids[at + by]) return;
+    location.replace('/shorts/' + ids[at + by]);
+  }
+
+  var startX = 0, startY = 0, swiping = false;
+  function onTouch(e) {
+    if (!shortId(location.pathname)) return;
+    var t = e.changedTouches[0];
+    if (e.type === 'touchstart') { startX = t.clientX; startY = t.clientY; swiping = false; return; }
+    var dx = t.clientX - startX, dy = t.clientY - startY;
+    if (e.type === 'touchmove' && !swiping && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(dx)) swiping = true;
+    if (!swiping) return;
+    // YouTube must not see the swipe, or it would go to its own next Short.
+    if (e.cancelable) e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type === 'touchend') {
+      swiping = false;
+      if (Math.abs(dy) > 60) step(dy < 0 ? 1 : -1);
+    }
+  }
+  ['touchstart', 'touchmove', 'touchend'].forEach(function (type) {
+    window.addEventListener(type, onTouch, { capture: true, passive: false });
+  });
+  ['wheel', 'keydown'].forEach(function (type) {
+    window.addEventListener(type, function (e) {
+      if (!shortId(location.pathname)) return;
+      if (type === 'keydown' && !/^(Arrow(Up|Down)|Page(Up|Down))$/.test(e.key)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, { capture: true, passive: false });
+  });
+
+  /* ---------------- taps ---------------- */
+
+  document.addEventListener('click', function (e) {
+    var target = e.target && e.target.closest ? e.target : null;
+    if (!target) return;
+    function stop() { e.preventDefault(); e.stopImmediatePropagation(); }
+    if (target.closest('#safina-gear')) { stop(); location.href = 'safina://media'; return; }
+    var goTo = target.closest('#safina-home') ? '/'
+      : target.closest('#safina-subs, ytm-home-logo, #home-icon, .mobile-topbar-logo') ? '/feed/subscriptions' : null;
+    if (goTo) {
+      stop();
+      if (location.pathname === goTo) window.scrollTo(0, 0);
+      else location.href = goTo;
+      return;
+    }
+    var a = target.closest('a[href]');
+    if (!a) return;
+    var u;
+    try { u = new URL(a.href, location.href); } catch (err) { return; }
+    if (!/(^|\.)youtube\.com$/.test(u.hostname)) return;
+    var id = shortId(u.pathname);
+    if (id) {
+      stop();
+      if (rules().shorts && isOwnList(location.pathname)) { saveList(); location.href = '/shorts/' + id; }
+    } else if ((u.pathname === '/' && !rules().home) || (u.pathname === '/results' && !rules().search) ||
+      /^\/(feed\/(home|explore|trending)|shorts\/?$)/.test(u.pathname)) {
+      stop();
+    }
+  }, true);
+
+  window.__safinaSync = function () {
+    var path = location.pathname, id = shortId(path), root = document.documentElement.classList;
+    root.toggle('safina-no-search', !rules().search);
+    root.toggle('safina-no-home', !rules().home);
+    root.toggle('safina-own', !!rules().shorts && isOwnList(path));
+    root.toggle('safina-short', !!id);
+    if (!id) locked = null;
+    else if (!locked) locked = id;
+    else if (locked !== id) location.replace('/shorts/' + locked);
+    addIcons();
+  };
+  window.__safinaSync();
+  setInterval(window.__safinaSync, 500);
+})();
