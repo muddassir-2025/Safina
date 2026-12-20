@@ -23,6 +23,10 @@
     :is(ytm-rich-item-renderer, ytm-rich-section-renderer, ytm-item-section-renderer):has(> ad-slot-renderer, > ytm-ad-slot-renderer, > lazy-list > ad-slot-renderer:only-child),
     .ytp-ad-overlay-container, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-ad-image-overlay,
     ytm-statement-banner-renderer, ytm-chip-cloud-renderer, ytm-explore-shelf-renderer,
+    /* Recommended searches: under the search field, and between results and on Home */
+    .ytSearchboxComponentSuggestionsContainer, yt-searchbox [role="listbox"], ytm-searchbox [role="listbox"],
+    ytm-search-suggestions, ytm-search-history, ytm-search-refinement-card-renderer,
+    :is(ytm-horizontal-card-list-renderer, ytm-rich-section-renderer, ytm-shelf-renderer):has(ytm-search-refinement-card-renderer, a[href^="/results"]),
     .ytp-ce-element, .ytp-endscreen-content, .ytp-pause-overlay,
     /* YouTube's own navigation; the app's menu replaces it */
     ytm-pivot-bar-renderer, ytd-guide-renderer, ytd-mini-guide-renderer, ytd-topbar-logo,
@@ -64,8 +68,10 @@
     /* Under the cover they keep their space, or YouTube would load more and more results */
     [data-safina-explicit], html:not(.safina-covered) [data-safina-bad] { display: none !important; }
     #safina-cover { display: none; position: fixed; left: 0; right: 0; top: 48px; bottom: 0; z-index: 1000; padding: 35vh 32px 0;
-      text-align: center; font: 500 16px/1.5 Roboto, sans-serif; background: #fff; color: #0f0f0f; }
-    @media (prefers-color-scheme: dark) { #safina-cover { background: #0f0f0f; color: #f1f1f1; } }
+      text-align: center; font: 500 16px/1.5 Roboto, sans-serif; background: #000; color: #f1f1f1; }
+    #safina-cover .spinner { width: 34px; height: 34px; margin: 0 auto 16px; border-radius: 50%; border: 3px solid rgba(255,255,255,.18);
+      border-top-color: #f1f1f1; animation: safina-spin .9s linear infinite; }
+    @keyframes safina-spin { to { transform: rotate(360deg); } }
     html.safina-covered #safina-cover { display: block; }
     html.safina-checking #video-preview-portal { visibility: hidden !important; }
     #safina-report { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 12px; border: 0; background: none;
@@ -144,13 +150,14 @@
     // The header is dark over a video even in light mode; follow YouTube's own buttons.
     var content = bar.querySelector('.mobile-topbar-header-content');
     if (content) group.style.color = getComputedStyle(content.querySelector('button') || content).color;
-    // In the middle of the free space between the logo and the first button; the middle of the screen looks too far left.
+    // Between the middle of the screen and the middle of the free space beside the logo.
     var header = bar.getBoundingClientRect(), middle = header.width / 2;
     var buttons = [].map.call(content ? content.querySelectorAll(':scope > :not(.mobile-topbar-title)') : [], function (b) { return b.getBoundingClientRect(); })
       .filter(function (r) { return r.width > 0; });
     if (buttons.length && header.width > 0) {
       var from = logo.getBoundingClientRect().right, to = Math.min.apply(null, buttons.map(function (r) { return r.left; }));
-      middle = Math.max(middle, Math.min((from + to) / 2, to - group.offsetWidth / 2) - header.left);
+      // Halfway between the two middles: exactly one or the other looks off.
+      middle = Math.max(middle, (middle + Math.min((from + to) / 2, to - group.offsetWidth / 2) - header.left) / 2);
     }
     var place = header.width > 0 ? Math.round(middle) + 'px' : '50%';
     if (group.style.left !== place) group.style.left = place;
@@ -473,6 +480,7 @@
     // Nearest to the screen first, so what the user looks at clears first.
     wanted.forEach(function (w) {
       var box = w.element ? w.element.getBoundingClientRect() : { top: 0, bottom: 0 };
+      if (!w.element && w.distance) return;
       w.distance = box.top > innerHeight ? box.top - innerHeight : box.bottom < 0 ? 400 - box.bottom : 0;
       if (w.icon) w.distance += 500;
     });
@@ -498,30 +506,67 @@
     };
   }
 
-  /* A search is judged by its first ten results together. */
-  var search = { address: null }, lastResults = '';
-  function judgeSearch() {
-    if (!/^\/results/.test(location.pathname)) { search = { address: null }; return false; }
+  /* A search is judged by its first results together, and by a few of its Shorts, which are not shown
+     themselves but tell a lot about what the words lead to. Mostly bad: no results. Otherwise the
+     bad ones are left out and the rest is shown. */
+  var JUDGED_VIDEOS = 15, JUDGED_SHORTS = 5, JUDGE_MS = 6000;
+  // Some searches bring a handful of videos and dozens of Shorts.
+  var JUDGED_SHORTS_ALONE = 8;
+  var search = { address: null }, lastResults = '', verdicts = new Map();
+  function judgeSearch(wanted) {
+    var query = new URLSearchParams(location.search);
+    if (!/^\/results/.test(location.pathname) || !(query.get('search_query') || query.get('query'))) {
+      search = { address: null };
+      return false;
+    }
     if (search.address !== location.search) {
-      search = { address: location.search, opened: Date.now(), shown: 0, old: lastResults, decided: false, refused: false };
+      var known = verdicts.get(location.search);
+      search = {
+        address: location.search, opened: Date.now(), old: lastResults,
+        decided: known === 'show' || !window.safinaThumbs, refused: known === 'refuse'
+      };
     }
     if (search.refused) return true;
-    var first = [], bad = 0, open = 0;
+    var now = Date.now(), first = [], flags = [], shorts = [];
+    function add(list, picture, text, bad) {
+      list.push(picture.key);
+      flags.push(bad ? 'bad' : !scores.has(picture.key) ? 'open' : isBad(scores.get(picture.key), text) ? 'bad' : 'fine');
+    }
     document.querySelectorAll(CARDS).forEach(function (card) {
-      var picture = first.length < 10 && !card.parentElement.closest(CARDS) && linkedThumbnail(card);
-      if (!picture) return;
-      first.push(picture.key);
-      if (card.matches('[data-safina-bad], [data-safina-explicit]')) bad++;
-      else if (!scores.has(picture.key)) open++;
+      var picture = first.length < JUDGED_VIDEOS && !card.parentElement.closest(CARDS) && linkedThumbnail(card);
+      if (picture) add(first, picture, card.textContent, card.matches('[data-safina-bad], [data-safina-explicit]'));
     });
     var results = first.join();
     // The previous search's results stay on the page until the new ones arrive.
-    if (!results || (results === search.old && Date.now() - search.opened < 4000)) return true;
+    if (!search.decided && (!results || (results === search.old && now - search.opened < 4000))) {
+      if (now - search.opened > JUDGE_MS + 2000) search.decided = true;
+      return !search.decided;
+    }
     lastResults = results;
-    search.shown = search.shown || Date.now();
-    if (bad >= 6) search.refused = true;
-    if ((first.length >= 10 && bad + open < 6) || Date.now() - search.shown > 3000) search.decided = true;
-    // Until six bad ones are impossible the pictures stay blurred, so results don't flicker away one by one.
+    var limit = first.length < 8 ? JUDGED_SHORTS_ALONE : JUDGED_SHORTS;
+    document.querySelectorAll('ytm-shorts-lockup-view-model a[href*="/shorts/"], ytm-reel-item-renderer a[href*="/shorts/"]').forEach(function (a) {
+      var id = shortId(new URL(a.href, location.href).pathname), picture = id && thumbnail(id, true);
+      if (!picture || shorts.length >= limit || shorts.indexOf(picture.key) >= 0) return;
+      var card = a.closest('ytm-shorts-lockup-view-model, ytm-reel-item-renderer');
+      add(shorts, picture, card.textContent, explicit(card.textContent));
+      picture.distance = innerHeight / 2; // After the results on the first screen.
+      wanted.push(picture);
+    });
+    function count(list, kind) { return list.filter(function (flag) { return flag === kind; }).length; }
+    var top = flags.slice(0, Math.min(10, first.length)), all = flags.length;
+    var most = Math.max(4, Math.floor(all / 2) + 1);
+    if (count(top, 'bad') >= 6 || count(flags, 'bad') >= most) {
+      search.refused = true;
+      verdicts.set(search.address, 'refuse');
+      return true;
+    }
+    search.shown = search.shown || now;
+    // Enough is known once "mostly bad" is impossible, or all that came in the first moments was checked.
+    var open = count(flags, 'open');
+    var safe = first.length >= JUDGED_VIDEOS && count(flags, 'bad') + open < most && count(top, 'bad') + count(top, 'open') < 6;
+    if (safe || (!open && now - search.shown > 900) || now - search.shown > JUDGE_MS) search.decided = true;
+    if (search.decided && !open) verdicts.set(search.address, 'show');
+    // Until then a loading screen covers the page, so results don't flicker away one by one.
     return !search.decided;
   }
 
@@ -560,7 +605,7 @@
       if (!badCards.has(card)) card.removeAttribute('data-safina-bad');
     });
     badCards.forEach(function (card) { card.setAttribute('data-safina-bad', ''); });
-    var hold = judgeSearch();
+    var hold = judgeSearch(wanted);
     ok.forEach(function (img) {
       if (hold) { if (!thumbnailOf(img).icon) wait(img, true); return; }
       if (!img.hasAttribute('data-safina-ok')) img.setAttribute('data-safina-ok', '');
@@ -609,14 +654,21 @@
   }
   function guard() {
     var reason = refusal(), cover = document.getElementById('safina-cover');
-    document.documentElement.classList.toggle('safina-covered', !!reason);
-    if (!reason) return;
+    var judging = !reason && search.address !== null && !search.decided && !search.refused;
+    document.documentElement.classList.toggle('safina-covered', !!reason || judging);
+    if (!reason && !judging) return;
     if (!cover && document.body) {
       cover = document.createElement('div');
       cover.id = 'safina-cover';
       document.body.appendChild(cover);
     }
-    if (cover) cover.textContent = reason;
+    if (cover && cover.dataset.says !== (reason || 'judging')) {
+      cover.dataset.says = reason || 'judging';
+      cover.textContent = '';
+      if (judging) cover.appendChild(make('div', 'spinner'));
+      cover.appendChild(document.createTextNode(reason || 'Checking the results…'));
+    }
+    if (judging) return;
     document.querySelectorAll('video').forEach(function (v) { v.muted = true; if (!v.paused) v.pause(); });
   }
 
