@@ -78,7 +78,9 @@ internal data class MediaRules(
     val search: Boolean = false,
     val home: Boolean = false,
     /** Shorts of channels the user follows or opened; never YouTube's own Shorts feed. */
-    val shorts: Boolean = true
+    val shorts: Boolean = true,
+    /** Text and picture posts of channels. */
+    val posts: Boolean = true
 )
 
 /**
@@ -100,6 +102,7 @@ internal fun safeMediaUrl(raw: String?, rules: MediaRules = MediaRules()): Strin
             path == "/" -> rules.home
             path == "/results" -> rules.search
             path.startsWith("/shorts/") -> rules.shorts && path.length > "/shorts/".length
+            !rules.posts && (path.startsWith("/post/") || path.endsWith("/posts") || path.endsWith("/community")) -> false
             path == "/watch" -> uri.rawQuery.orEmpty().split('&').any { it.startsWith("v=") && it.length > 2 }
             MEDIA_PATHS.any { path == it || path.startsWith("$it/") } -> true
             MEDIA_PREFIXES.any { path.startsWith(it) } -> true
@@ -177,7 +180,7 @@ class MediaWebState(private val context: Context) {
         MediaRules().let {
             MediaRules(
                 prefs.getBoolean("search", it.search), prefs.getBoolean("home", it.home),
-                prefs.getBoolean("shorts", it.shorts)
+                prefs.getBoolean("shorts", it.shorts), prefs.getBoolean("posts", it.posts)
             )
         }
     )
@@ -188,7 +191,7 @@ class MediaWebState(private val context: Context) {
     internal fun changeRules(next: MediaRules) {
         rules = next
         prefs.edit().putBoolean("search", next.search).putBoolean("home", next.home)
-            .putBoolean("shorts", next.shorts).apply()
+            .putBoolean("shorts", next.shorts).putBoolean("posts", next.posts).apply()
         val view = webView ?: return
         if (safeMediaUrl(currentUrl, next) == null) view.loadUrl(SUBSCRIPTIONS_URL) else applyRules(view)
     }
@@ -196,7 +199,7 @@ class MediaWebState(private val context: Context) {
     private fun applyRules(view: WebView) {
         val r = rules
         view.evaluateJavascript(
-            "window.__safinaRules={search:${r.search},home:${r.home},shorts:${r.shorts}};$pageScript",
+            "window.__safinaRules={search:${r.search},home:${r.home},shorts:${r.shorts},posts:${r.posts}};$pageScript",
             null
         )
     }
@@ -589,6 +592,9 @@ private fun MediaMenu(state: MediaWebState) {
             }
             SettingsToggleRow("Shorts", "Only Shorts of the channels you open or follow, never random ones", rules.shorts) {
                 state.changeRules(rules.copy(shorts = !rules.shorts))
+            }
+            SettingsToggleRow("Posts", "Text and picture posts from channels", rules.posts) {
+                state.changeRules(rules.copy(posts = !rules.posts))
             }
             MenuHeading("Account")
             MenuLink("Switch account and YouTube settings") { state.open(SETTINGS_URL) }

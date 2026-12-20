@@ -1,5 +1,5 @@
 /* Runs inside YouTube's pages in the Media tab. The app sets window.__safinaRules first:
-   { search, home, shorts }, all booleans. Running it again only re-applies the rules. */
+   { search, home, shorts, posts }, all booleans. Running it again only re-applies the rules. */
 (function () {
   if (window.__safinaSync) { window.__safinaSync(); return; }
 
@@ -24,6 +24,9 @@
     html:not(.safina-own) ytm-reel-shelf-renderer,
     html:not(.safina-own) ytm-shorts-shelf-renderer,
     html:not(.safina-own) ytm-shorts-lockup-view-model,
+    html.safina-no-posts :is(ytm-backstage-post-thread-renderer, ytm-backstage-post-renderer, ytm-post-renderer, ytm-shared-post-renderer),
+    html.safina-no-posts :is(ytm-rich-section-renderer, ytm-rich-item-renderer):has(ytm-backstage-post-thread-renderer, ytm-backstage-post-renderer, ytm-post-renderer, ytm-shared-post-renderer),
+    html.safina-no-posts yt-tab-shape[tab-title="Posts"],
     html.safina-no-search ytd-searchbox,
     html.safina-no-search ytm-search-button-renderer,
     html.safina-no-search ytm-searchbox,
@@ -166,6 +169,7 @@
   window.__safinaSync = function () {
     var path = location.pathname, id = shortId(path), root = document.documentElement.classList;
     root.toggle('safina-no-search', !rules().search);
+    root.toggle('safina-no-posts', !rules().posts);
     root.toggle('safina-no-home', !rules().home);
     root.toggle('safina-own', !!rules().shorts && isOwnList(path));
     root.toggle('safina-short', !!id);
