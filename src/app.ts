@@ -29,6 +29,7 @@ import {
 import { storage } from "./storage.js";
 import { ContentError, registerContentRoutes } from "./content.js";
 import { registerMediaRoutes } from "./media.js";
+import { registerRepositoryRoutes } from "./repository.js";
 import { rateLimit, userKey } from "./rate.js";
 import {
   channelError,
@@ -1155,6 +1156,9 @@ registerContentRoutes(app);
 
 /* ---------------- reported YouTube channels (reports + admin decisions) ---------------- */
 registerMediaRoutes(app);
+
+/* ---------------- Public Repository (files published by users) ---------------- */
+registerRepositoryRoutes(app);
 
 export const limits = { maxTitleLength: MAX_TITLE_LENGTH, maxHtmlBytes: 1024 * 1024 };
 export default app;

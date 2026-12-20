@@ -199,12 +199,12 @@ export function markdownExcerpt(markdown: string, max = 180): string {
   return `${text.slice(0, max - 1).trimEnd()}…`;
 }
 
-/** Ensures the two base collections and the version row exist. Idempotent. */
 /** A draft saved earlier may still carry an older idea of what is protected. */
 function withProtection(snapshot: ContentSnapshot): ContentSnapshot {
   return { collections: snapshot.collections.map((col) => ({ ...col, isSystem: isProtected(col.slug) })) };
 }
 
+/** Gives a new database its first collections and version row. */
 async function ensureSeed() {
   // Only once: a category an admin deleted must not come back.
   const started = await db.select({ id: contentMeta.id }).from(contentMeta).where(eq(contentMeta.id, META_ID)).limit(1);

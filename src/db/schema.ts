@@ -123,7 +123,7 @@ export const contentCollections = pgTable("content_collections", {
   accent: text("accent").notNull().default(""),
   showOnHome: boolean("show_on_home").notNull().default(false),
   showOnRead: boolean("show_on_read").notNull().default(true),
-  /** System collections (Hadith, Learn Islam) cannot be removed. */
+  /** Protected collections (Hadith) cannot be removed. */
   isSystem: boolean("is_system").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 });
@@ -253,3 +253,77 @@ export const mediaSettings = pgTable("media_settings", {
   id: text("id").primaryKey(),
   reportLimit: integer("report_limit").notNull().default(5),
 });
+
+/* ------------------------------------------------------------------ */
+/* Public Repository: Markdown files published by users               */
+/* ------------------------------------------------------------------ */
+
+export const repoDocuments = pgTable(
+  "repo_documents",
+  {
+    id: uuid("id").primaryKey(),
+    ownerId: text("owner_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    category: text("category").notNull(),
+    /** Markdown source. */
+    content: text("content").notNull(),
+    excerpt: text("excerpt").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ ownerIdx: index("repo_documents_owner_idx").on(t.ownerId) })
+);
+
+const documentRef = () =>
+  uuid("document_id")
+    .notNull()
+    .references(() => repoDocuments.id, { onDelete: "cascade" });
+
+export const repoHearts = pgTable(
+  "repo_hearts",
+  {
+    documentId: documentRef(),
+    userId: text("user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.documentId, t.userId] }) })
+);
+
+export const repoBookmarks = pgTable(
+  "repo_bookmarks",
+  {
+    documentId: documentRef(),
+    userId: text("user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.documentId, t.userId] }) })
+);
+
+export const repoFollows = pgTable(
+  "repo_follows",
+  {
+    /** The followed author. */
+    channelId: text("channel_id")
+      .notNull()
+      .references(() => profiles.userId, { onDelete: "cascade" }),
+    userId: text("user_id").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.channelId, t.userId] }) })
+);
+
+export const repoReports = pgTable(
+  "repo_reports",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    documentId: documentRef(),
+    reporterId: text("reporter_id").notNull(),
+    /** Kept here because someone who never chose a channel name has no profile. */
+    reporterEmail: text("reporter_email"),
+    reason: text("reason").notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ onceIdx: uniqueIndex("repo_reports_once_idx").on(t.documentId, t.reporterId) })
+);
