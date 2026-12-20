@@ -15,7 +15,11 @@
     ytm-watch yt-video-metadata-carousel-view-model,
     ytm-comments-entry-point-header-renderer, ytm-comment-section-renderer,
     ytm-comment-thread-renderer, ytm-engagement-panel-section-list-renderer,
-    ytm-promoted-video-renderer, ytm-companion-slot-renderer, #player-ads,
+    ytm-promoted-video-renderer, ytm-promoted-sparkles-web-renderer, ytm-promoted-sparkles-text-search-renderer,
+    ytm-companion-slot, ytm-companion-slot-renderer, ytm-companion-ad-renderer, ytm-paid-content-overlay-renderer,
+    ad-slot-renderer, ytm-ad-slot-renderer, ytm-in-feed-ad-layout-renderer, #player-ads, #masthead-ad,
+    :is(ytm-rich-item-renderer, ytm-rich-section-renderer, ytm-item-section-renderer):has(> ad-slot-renderer, > ytm-ad-slot-renderer, > lazy-list > ad-slot-renderer:only-child),
+    .ytp-ad-overlay-container, .ytp-ad-player-overlay, .ytp-ad-player-overlay-layout, .ytp-ad-image-overlay,
     ytm-statement-banner-renderer, ytm-chip-cloud-renderer, ytm-explore-shelf-renderer,
     .ytp-ce-element, .ytp-endscreen-content, .ytp-pause-overlay,
     /* YouTube's own navigation; the app's menu replaces it */
@@ -167,6 +171,26 @@
       stop();
     }
   }, true);
+
+  /* ---------------- video ads: silenced and jumped to their end ---------------- */
+
+  var inAd = false, wasMuted = false;
+  function skipAd() {
+    var player = document.querySelector('.html5-video-player');
+    var video = player && player.querySelector('video');
+    if (!video) return;
+    if (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) {
+      if (!inAd) { inAd = true; wasMuted = video.muted; }
+      video.muted = true;
+      var skip = player.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button');
+      if (skip) skip.click();
+      if (isFinite(video.duration) && video.currentTime < video.duration - 0.2) video.currentTime = video.duration;
+    } else if (inAd) {
+      inAd = false;
+      video.muted = wasMuted;
+    }
+  }
+  setInterval(skipAd, 150);
 
   window.__safinaSync = function () {
     var path = location.pathname, id = shortId(path), root = document.documentElement.classList;
