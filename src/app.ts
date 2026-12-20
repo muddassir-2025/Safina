@@ -3,7 +3,7 @@ import { cors } from "hono/cors";
 import bcrypt from "bcryptjs";
 import { and, asc, count, desc, eq, ilike, inArray, isNull, or, sql } from "drizzle-orm";
 import { createHash, randomUUID } from "node:crypto";
-import { config, MAX_TITLE_LENGTH } from "./config.js";
+import { adminEmails, config, MAX_TITLE_LENGTH } from "./config.js";
 import { db } from "./db/client.js";
 import {
   auditLog,
@@ -17,6 +17,7 @@ import {
 } from "./db/schema.js";
 import {
   bearer,
+  isAdminUser,
   signAdminToken,
   signReviewerToken,
   signSafinaUserToken,
@@ -190,8 +191,7 @@ app.get("/health", async (c) => {
 app.get("/auth/me", async (c) => {
   const user = await requireUser(c);
   const profile = await ensureProfile(user);
-  const isAdmin =
-    (user.email ?? "").toLowerCase() === config().ADMIN_EMAIL.toLowerCase();
+  const isAdmin = isAdminUser(user);
   return c.json({
     user: { id: user.userId, email: user.email },
     isAdmin,
@@ -408,7 +408,11 @@ app.post("/auth/report", async (c) => {
 app.post("/auth/exchange", async (c) => {
   const neonUser = await verifyNeonUserToken(bearer(c.req.header("authorization")));
   if (!neonUser) throw new HttpError(401, "Sign in required", "UNAUTHORIZED");
-  const { token, expiresAt } = await signSafinaUserToken(neonUser.userId, neonUser.email);
+  const { token, expiresAt } = await signSafinaUserToken(
+    neonUser.userId,
+    neonUser.email,
+    neonUser.emailVerified
+  );
   return c.json({ token, expiresAt });
 });
 
@@ -421,11 +425,14 @@ app.post("/auth/review", async (c) => {
     throw new HttpError(400, "A valid email is required", "INVALID_EMAIL");
   }
 
-  const cfg = config();
+  // Typing an address proves nothing, so admin addresses must use a real sign-in.
+  if (adminEmails().has(email)) {
+    throw new HttpError(401, "This email is not allowed to sign in", "NOT_ALLOWED");
+  }
+
   const allowed = new Set<string>();
   const reviewerEnv = (process.env.REVIEWER_EMAIL ?? "playconsole@example.com").toLowerCase();
   allowed.add(reviewerEnv);
-  allowed.add(cfg.ADMIN_EMAIL.toLowerCase());
 
   // Allow any email that already has a profile row (manually added in Neon).
   const existingProfile = await db
@@ -850,13 +857,10 @@ app.use("/admin/*", async (c, next) => {
     c.set("adminEmail", claims.email);
     return next();
   }
-  // The Google account whose email matches ADMIN_EMAIL is an admin too.
+  // A verified sign-in with an allowlisted email is an admin too.
   const user = await verifyUserToken(token).catch(() => null);
-  if (
-    user?.email &&
-    user.email.toLowerCase() === config().ADMIN_EMAIL.toLowerCase()
-  ) {
-    c.set("adminEmail", user.email);
+  if (user && isAdminUser(user)) {
+    c.set("adminEmail", user.email!);
     return next();
   }
   return c.json({ error: "Not found" }, 404);

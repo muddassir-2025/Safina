@@ -23,8 +23,10 @@ const Env = z.object({
   // Public origin of this API, used to build OAuth callback URLs.
   PUBLIC_BASE_URL: z.string().url().default("http://localhost:8080"),
 
-  // Admin (single account, env only)
+  // Admin accounts (env only). ADMIN_EMAIL is the primary account and the one
+  // the password login uses; ADMIN_EMAILS adds more, comma separated.
   ADMIN_EMAIL: z.string().email(),
+  ADMIN_EMAILS: z.string().default(""),
   ADMIN_PASSWORD_HASH: z.string().min(1),
   ADMIN_JWT_SECRET: z.string().min(32, "ADMIN_JWT_SECRET must be at least 32 characters"),
 });
@@ -44,6 +46,16 @@ export function config(): AppConfig {
   }
   cached = parsed.data;
   return cached;
+}
+
+/** Lower-cased admin allowlist: ADMIN_EMAIL plus every entry of ADMIN_EMAILS. */
+export function adminEmails(): Set<string> {
+  const cfg = config();
+  return new Set(
+    [cfg.ADMIN_EMAIL, ...cfg.ADMIN_EMAILS.split(",")]
+      .map((email) => email.trim().toLowerCase())
+      .filter(Boolean)
+  );
 }
 
 export const MAX_HTML_BYTES = 1024 * 1024;

@@ -1,12 +1,34 @@
 import { SignJWT, jwtVerify } from "jose";
 import { createRemoteJWKSet } from "jose";
-import { config } from "./config.js";
+import { adminEmails, config } from "./config.js";
 
 /* ------------------------------------------------------------------ */
 /* User identity: Neon Auth (Managed Better Auth) JWTs                 */
 /* ------------------------------------------------------------------ */
 
-export type SceneUser = { userId: string; email: string | null };
+export type SceneUser = {
+  userId: string;
+  email: string | null;
+  /** True only when Neon Auth vouched that the person controls this email. */
+  emailVerified: boolean;
+};
+
+/**
+ * Admin rights need an allowlisted email AND a verified sign-in. Reviewer tokens
+ * are issued to anyone who types an address, so they can never qualify.
+ */
+export function isAdminUser(user: SceneUser | null | undefined): boolean {
+  return Boolean(user?.emailVerified && user.email && adminEmails().has(user.email.toLowerCase()));
+}
+
+function neonUser(payload: Record<string, unknown>): SceneUser | null {
+  if (typeof payload.sub !== "string" || !payload.sub) return null;
+  return {
+    userId: payload.sub,
+    email: typeof payload.email === "string" ? payload.email : null,
+    emailVerified: payload.emailVerified === true || payload.email_verified === true,
+  };
+}
 
 let jwksCache: ReturnType<typeof createRemoteJWKSet> | null = null;
 
@@ -32,12 +54,8 @@ export async function verifyUserToken(token: string | undefined | null): Promise
   // Try Neon Auth (EdDSA) first.
   try {
     const { payload } = await jwtVerify(token, jwks(), { issuer: issuer() });
-    if (payload.sub) {
-      return {
-        userId: payload.sub,
-        email: typeof payload.email === "string" ? payload.email : null,
-      };
-    }
+    const user = neonUser(payload);
+    if (user) return user;
   } catch {
     // fall through to reviewer token
   }
@@ -131,6 +149,7 @@ export async function verifyReviewerToken(token: string | undefined | null): Pro
     return {
       userId: payload.sub,
       email: typeof payload.email === "string" ? payload.email : null,
+      emailVerified: false,
     };
   } catch {
     return null;
@@ -145,11 +164,12 @@ const SAFINA_USER_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 export async function signSafinaUserToken(
   userId: string,
-  email: string | null
+  email: string | null,
+  emailVerified: boolean
 ): Promise<{ token: string; expiresAt: number }> {
   const nowSec = Math.floor(Date.now() / 1000);
   const exp = nowSec + SAFINA_USER_TTL_SECONDS;
-  const token = await new SignJWT({ role: "user", email })
+  const token = await new SignJWT({ role: "user", email, emailVerified })
     .setProtectedHeader({ alg: "HS256", typ: "JWT" })
     .setSubject(userId)
     .setIssuedAt(nowSec)
@@ -171,6 +191,7 @@ export async function verifySafinaUserToken(token: string | undefined | null): P
     return {
       userId: payload.sub,
       email: typeof payload.email === "string" ? payload.email : null,
+      emailVerified: payload.emailVerified === true,
     };
   } catch {
     return null;
@@ -182,12 +203,8 @@ export async function verifyNeonUserToken(token: string | undefined | null): Pro
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, jwks(), { issuer: issuer() });
-    if (payload.sub) {
-      return {
-        userId: payload.sub,
-        email: typeof payload.email === "string" ? payload.email : null,
-      };
-    }
+    const user = neonUser(payload);
+    if (user) return user;
   } catch {
     // not a Neon token
   }

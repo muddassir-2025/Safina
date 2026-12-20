@@ -117,6 +117,11 @@ export const contentCollections = pgTable("content_collections", {
   title: text("title").notNull(),
   description: text("description").notNull().default(""),
   sortOrder: integer("sort_order").notNull().default(0),
+  /** Icon key and #RRGGBB accent the app draws the category card with. */
+  icon: text("icon").notNull().default(""),
+  accent: text("accent").notNull().default(""),
+  showOnHome: boolean("show_on_home").notNull().default(false),
+  showOnRead: boolean("show_on_read").notNull().default(true),
   /** System collections (Hadith, Learn Islam) cannot be removed. */
   isSystem: boolean("is_system").notNull().default(false),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
@@ -150,24 +155,18 @@ export const contentDocuments = pgTable("content_documents", {
   version: integer("version").notNull().default(1),
   contentHash: text("content_hash").notNull().default(""),
   entryCount: integer("entry_count").notNull().default(0),
+  /** Published content version in which this document last changed. */
+  changedVersion: integer("changed_version").notNull().default(1),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 
-export const contentEntries = pgTable(
-  "content_entries",
-  {
-    documentId: uuid("document_id").notNull().references(() => contentDocuments.id, { onDelete: "cascade" }),
-    number: integer("number").notNull(),
-    markdown: text("markdown").notNull(),
-    plainText: text("plain_text").notNull(),
-    excerpt: text("excerpt").notNull().default(""),
-    narrator: text("narrator").notNull().default(""),
-    reference: text("reference").notNull().default(""),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (t) => ({ pk: primaryKey({ columns: [t.documentId, t.number] }) })
-);
+/** Documents removed by a publish, so clients can be told what to delete. */
+export const contentDeletions = pgTable("content_deletions", {
+  documentId: uuid("document_id").primaryKey(),
+  deletedVersion: integer("deleted_version").notNull(),
+  deletedAt: timestamp("deleted_at", { withTimezone: true }).notNull().defaultNow(),
+});
 
 /** Single-row published version counter for the content tree. */
 export const contentMeta = pgTable("content_meta", {

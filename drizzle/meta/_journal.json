@@ -43,6 +43,13 @@
       "when": 1797693474359,
       "tag": "0005_content_entries",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797693474360,
+      "tag": "0006_content_sync",
+      "breakpoints": true
     }
   ]
 }

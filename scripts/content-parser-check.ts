@@ -1,9 +1,20 @@
-import { parseContentEntries } from "../src/contentParser";
+import { readdirSync, readFileSync } from "node:fs";
+import { countPassages } from "../src/contentParser";
 
-const markdown = Array.from({ length: 300 }, (_, index) => `## Hadith ${index + 1}` + "\n\n" + `Narrator: Narrator ${index + 1}` + "\n\n" + `The text of hadith ${index + 1} with **rendered** markdown.` + "\n\n" + `Reference: Test Reference ${index + 1}` ).join("\n\n");
-const entries = parseContentEntries(markdown);
-if (entries.length !== 300) throw new Error(`Expected 300 entries, got ${entries.length}`);
-if (entries[0]?.number !== 1 || entries[299]?.number !== 300) throw new Error("Entry numbering failed");
-if (entries.some((entry) => entry.plainText.includes("**") || entry.plainText.includes("##"))) throw new Error("Markdown syntax was not normalized");
-if (entries[299]?.narrator !== "Narrator 300" || entries[299]?.reference !== "Test Reference 300") throw new Error("Metadata parsing failed");
-console.log(`Parsed ${entries.length} Hadith entries successfully`);
+function expect(name: string, actual: number, wanted: number) {
+  if (actual !== wanted) throw new Error(`${name}: expected ${wanted}, got ${actual}`);
+  console.log(`  ok  ${name}`);
+}
+
+expect("hadith headings", countPassages("## Hadith 1\n\na\n\n##### hadith 2\n\nb"), 2);
+expect("numbered headings", countPassages("## 1. Shahada\n\na\n\n## 2) Salah\n\nb"), 2);
+expect("chapter title is not a passage", countPassages("## 1. Salat\n\n##### Hadith 1\n\na"), 1);
+expect("plain article", countPassages("# Title\n\n## Section\n\n1. list item"), 0);
+expect("code is ignored", countPassages("```\n## Hadith 1\n```"), 0);
+
+// Numbering restarts per section in the bundled chapters; every one still counts.
+const dir = "content/hadith";
+const total = readdirSync(dir)
+  .filter((file) => file.endsWith(".md"))
+  .reduce((sum, file) => sum + countPassages(readFileSync(`${dir}/${file}`, "utf8")), 0);
+expect("bundled hadith", total, 1507);

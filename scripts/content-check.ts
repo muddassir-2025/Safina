@@ -1,6 +1,7 @@
 /**
  * End-to-end check of the reading-library content API against the configured
- * database, using the Hono app in-process (no server needed).
+ * database, using the Hono app in-process (no server needed). It publishes to
+ * that database, so point it at a test branch, never at production.
  *
  * Run: node --env-file=.env.local --import tsx scripts/content-check.ts
  *
@@ -9,7 +10,8 @@
  * the published snapshot to its original state.
  */
 import app from "../src/app";
-import { signAdminToken } from "../src/auth";
+import { signAdminToken, signReviewerToken, signSafinaUserToken } from "../src/auth";
+import { config } from "../src/config";
 
 let failures = 0;
 function check(name: string, condition: boolean, detail?: unknown) {
@@ -51,6 +53,28 @@ async function main() {
   });
   check("admin workspace rejects bad token with 404", badToken.status === 404, badToken.status);
 
+  // Admin rights need a verified, allowlisted sign-in. Typing the address is not enough.
+  const adminEmail = config().ADMIN_EMAIL;
+  const adminStatus = async (userToken: string) => {
+    const workspace = await call("/admin/content/workspace", { headers: jsonHeaders(userToken) });
+    const me = await call("/auth/me", { headers: jsonHeaders(userToken) });
+    return `${workspace.status}/${me.json?.isAdmin}`;
+  };
+  const review = await call("/auth/review", {
+    method: "POST",
+    headers: jsonHeaders(),
+    body: JSON.stringify({ email: adminEmail.toUpperCase() }),
+  });
+  check("reviewer sign-in refuses the admin email", review.status === 401, review.status);
+  const reviewer = await adminStatus((await signReviewerToken(adminEmail)).token);
+  check("reviewer token is never admin", reviewer === "404/false", reviewer);
+  const unverified = await adminStatus((await signSafinaUserToken("check-unverified", adminEmail, false)).token);
+  check("unverified admin email is not admin", unverified === "404/false", unverified);
+  const stranger = await adminStatus((await signSafinaUserToken("check-stranger", "someone@example.com", true)).token);
+  check("verified stranger is not admin", stranger === "404/false", stranger);
+  const verified = await adminStatus((await signSafinaUserToken("check-admin", adminEmail, true)).token);
+  check("verified admin email is admin", verified === "200/true", verified);
+
   const { token } = await signAdminToken("content-check@example.com");
   const ws = await call("/admin/content/workspace", { headers: jsonHeaders(token) });
   check("admin workspace 200", ws.status === 200, ws.status);
@@ -64,7 +88,10 @@ async function main() {
   const catId = crypto.randomUUID();
   const colId = crypto.randomUUID();
   const title = `Check Doc ${stamp}`;
-  const content = `# ${title}\n\nVerification body with **bold** and a list:\n\n- one\n- two\n`;
+  // Numbering restarts per section, as in the bundled Hadith chapters.
+  const content =
+    `# ${title}\n\nVerification body with **bold** and a list:\n\n- one\n- two\n\n` +
+    "### A\n\n##### Hadith 1\n\nfirst\n\n### B\n\n##### Hadith 1\n\nsecond\n";
   const nextSnapshot = {
     collections: [
       ...originalSnapshot.collections,
@@ -75,6 +102,10 @@ async function main() {
         description: "Temporary verification collection",
         sortOrder: originalSnapshot.collections.length,
         isSystem: false,
+        icon: "book",
+        accent: "#4A7C59",
+        showOnHome: true,
+        showOnRead: true,
         categories: [
           {
             id: catId,
@@ -139,6 +170,20 @@ async function main() {
     afterCol
   );
 
+  check(
+    "category presentation is published",
+    afterCol?.icon === "book" && afterCol?.accent === "#4A7C59" && afterCol?.showOnHome === true,
+    afterCol
+  );
+  check("repeated passage numbers are all counted", afterCol?.categories?.[0]?.documents?.[0]?.entryCount === 2, afterCol);
+
+  const added = await call(`/content/changes?since=${baseVersion}`);
+  check("changes lists only the new document", JSON.stringify(added.json?.changed) === JSON.stringify([docId]), added.json?.changed);
+  const current = await call(`/content/changes?since=${baseVersion + 1}`);
+  check("changes reports unchanged when current", current.json?.unchanged === true && !current.json?.items, current.json);
+  const future = await call(`/content/changes?since=${baseVersion + 999}`);
+  check("changes answers in full for an unknown version", future.json?.since === 0 && !!future.json?.items, future.json?.since);
+
   const doc = await call(`/content/documents/${docId}`);
   check("document body retrieved", doc.status === 200 && doc.json?.document?.content === content, doc.status);
   check("document excerpt derived", doc.json?.document?.excerpt?.includes("Verification body") === true, doc.json?.document?.excerpt);
@@ -154,11 +199,26 @@ async function main() {
   check("workspace reflects new published version", ws2.json?.version === baseVersion + 1, ws2.json?.version);
   check("draft cleared after publish", ws2.json?.draft === null, ws2.json?.draft);
 
+  // An older app publishes without the presentation fields; they must survive.
+  const legacy = JSON.parse(JSON.stringify(ws2.json.published));
+  for (const col of legacy.collections) {
+    delete col.icon; delete col.accent; delete col.showOnHome; delete col.showOnRead;
+  }
+  const legacyPublish = await call("/admin/content/publish", {
+    method: "POST",
+    headers: jsonHeaders(token),
+    body: JSON.stringify({ baseVersion: ws2.json.version, revision: null, snapshot: legacy }),
+  });
+  const kept = (legacyPublish.json?.items ?? []).find((c: any) => c.slug === slug);
+  check("older app keeps presentation fields", kept?.icon === "book" && kept?.showOnHome === true, legacyPublish.text.slice(0, 200));
+  const noop = await call(`/content/changes?since=${ws2.json.version}`);
+  check("unedited documents are not re-sent", noop.json?.changed?.length === 0, noop.json?.changed);
+
   // Restore original published content (remove the verification collection).
   const restore = await call("/admin/content/publish", {
     method: "POST",
     headers: jsonHeaders(token),
-    body: JSON.stringify({ baseVersion: ws2.json.version, revision: null, snapshot: originalSnapshot }),
+    body: JSON.stringify({ baseVersion: legacyPublish.json.version, revision: null, snapshot: originalSnapshot }),
   });
   check("restore publish 200", restore.status === 200, restore.text.slice(0, 200));
 
@@ -167,6 +227,9 @@ async function main() {
   check("verification collection cleaned up", !finalSlugs.includes(slug), finalSlugs);
   const gone = await call(`/content/documents/${docId}`);
   check("removed document returns 404", gone.status === 404, gone.status);
+
+  const removed = await call(`/content/changes?since=${legacyPublish.json.version}`);
+  check("changes reports the deletion", removed.json?.deleted?.includes(docId) === true, removed.json?.deleted);
 
   if (failures > 0) {
     console.error(`\n${failures} content check(s) failed`);

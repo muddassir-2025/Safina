@@ -10,6 +10,7 @@ export default defineConfig({
       source: "src/app.ts",
       env: {
         ADMIN_EMAIL: { value: process.env.ADMIN_EMAIL, required: true },
+        ADMIN_EMAILS: { value: process.env.ADMIN_EMAILS ?? "", required: false },
         ADMIN_PASSWORD_HASH: { value: process.env.ADMIN_PASSWORD_HASH, required: true },
         ADMIN_JWT_SECRET: { value: process.env.ADMIN_JWT_SECRET, required: true },
         SCENE_STORAGE: { value: process.env.SCENE_STORAGE ?? "postgres", required: false },

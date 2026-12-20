@@ -1,6 +1,6 @@
 import type { Hono, Context } from "hono";
 import { createHash, randomUUID } from "node:crypto";
-import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, sql } from "drizzle-orm";
 import { db } from "./db/client.js";
 import {
   auditLog,
@@ -8,13 +8,13 @@ import {
   contentCategories,
   contentCollections,
   contentDocuments,
+  contentDeletions,
   contentDrafts,
-  contentEntries,
   contentMeta,
 } from "./db/schema.js";
 import { bearer, verifyUserToken } from "./auth.js";
 import { rateLimit, userKey } from "./rate.js";
-import { parseContentEntries } from "./contentParser.js";
+import { countPassages } from "./contentParser.js";
 
 type Vars = { userId?: string; userEmail?: string; adminEmail?: string };
 type Ctx = Context<{ Variables: Vars }>;
@@ -80,6 +80,11 @@ export type SnapshotCollection = {
   description: string;
   sortOrder: number;
   isSystem: boolean;
+  /** Absent when an older app publishes; the stored value is then kept. */
+  icon?: string;
+  accent?: string;
+  showOnHome?: boolean;
+  showOnRead?: boolean;
   categories: SnapshotCategory[];
 };
 
@@ -95,6 +100,7 @@ type DocumentMeta = {
   version: number;
   contentHash: string;
   entryCount: number;
+  changedVersion: number;
 };
 
 type CategoryTree = {
@@ -112,6 +118,10 @@ type CollectionTree = {
   description: string;
   sortOrder: number;
   isSystem: boolean;
+  icon: string;
+  accent: string;
+  showOnHome: boolean;
+  showOnRead: boolean;
   categories: CategoryTree[];
 };
 
@@ -194,6 +204,7 @@ async function ensureSeed() {
         description: seed.description,
         sortOrder: seed.sortOrder,
         isSystem: true,
+        showOnHome: true,
       })
       .onConflictDoNothing({ target: contentCollections.slug });
   }
@@ -208,31 +219,49 @@ async function getVersion(): Promise<number> {
   return rows[0]?.version ?? 1;
 }
 
-let parsedEntriesReady = false;
+let derivedReady = false;
 
-async function ensureParsedEntries() {
-  if (parsedEntriesReady) return;
-  const rows = await db.select().from(contentDocuments);
+/**
+ * Backfills the hash and passage count of documents published before those
+ * columns existed. Publishing keeps them current, so one pass per process is
+ * enough and the manifest never has to read document bodies.
+ */
+async function ensureDerivedColumns() {
+  if (derivedReady) return;
+  const rows = await db.select().from(contentDocuments).where(eq(contentDocuments.contentHash, ""));
   for (const doc of rows) {
-    const entries = parseContentEntries(doc.content);
-    const hash = createHash("sha256").update(doc.content).digest("hex");
-    const changed = doc.contentHash !== hash || doc.entryCount !== entries.length
-    if (changed) {
-      await db.update(contentDocuments).set({ contentHash: hash, entryCount: entries.length }).where(eq(contentDocuments.id, doc.id));
-      await db.delete(contentEntries).where(eq(contentEntries.documentId, doc.id));
-      if (entries.length) await db.insert(contentEntries).values(entries.map((entry) => ({ documentId: doc.id, ...entry })));
-    }
+    await db
+      .update(contentDocuments)
+      .set({ contentHash: hashOf(doc.content), entryCount: countPassages(doc.content) })
+      .where(eq(contentDocuments.id, doc.id));
   }
-  parsedEntriesReady = true;
+  derivedReady = true;
+}
+
+function hashOf(content: string): string {
+  return createHash("sha256").update(content).digest("hex");
 }
 
 /** Published tree, metadata only (no markdown bodies). */
 async function buildPublishedTree(): Promise<{ version: number; collections: CollectionTree[] }> {
-  await ensureParsedEntries();
+  await ensureDerivedColumns();
   const [collections, categories, documents, version] = await Promise.all([
     db.select().from(contentCollections).orderBy(asc(contentCollections.sortOrder), asc(contentCollections.createdAt)),
     db.select().from(contentCategories).orderBy(asc(contentCategories.sortOrder), asc(contentCategories.createdAt)),
-    db.select().from(contentDocuments).orderBy(asc(contentDocuments.sortOrder), asc(contentDocuments.createdAt)),
+    db
+      .select({
+        id: contentDocuments.id,
+        categoryId: contentDocuments.categoryId,
+        title: contentDocuments.title,
+        excerpt: contentDocuments.excerpt,
+        sortOrder: contentDocuments.sortOrder,
+        version: contentDocuments.version,
+        contentHash: contentDocuments.contentHash,
+        entryCount: contentDocuments.entryCount,
+        changedVersion: contentDocuments.changedVersion,
+      })
+      .from(contentDocuments)
+      .orderBy(asc(contentDocuments.sortOrder), asc(contentDocuments.createdAt)),
     getVersion(),
   ]);
 
@@ -247,6 +276,7 @@ async function buildPublishedTree(): Promise<{ version: number; collections: Col
       version: doc.version,
       contentHash: doc.contentHash,
       entryCount: doc.entryCount,
+      changedVersion: doc.changedVersion,
     });
     docsByCategory.set(doc.categoryId, list);
   }
@@ -273,6 +303,10 @@ async function buildPublishedTree(): Promise<{ version: number; collections: Col
       description: col.description,
       sortOrder: col.sortOrder,
       isSystem: col.isSystem,
+      icon: col.icon,
+      accent: col.accent,
+      showOnHome: col.showOnHome,
+      showOnRead: col.showOnRead,
       categories: catsByCollection.get(col.id) ?? [],
     })),
   };
@@ -319,6 +353,10 @@ async function buildAdminSnapshot(): Promise<ContentSnapshot> {
       description: col.description,
       sortOrder: col.sortOrder,
       isSystem: col.isSystem,
+      icon: col.icon,
+      accent: col.accent,
+      showOnHome: col.showOnHome,
+      showOnRead: col.showOnRead,
       categories: catsByCollection.get(col.id) ?? [],
     })),
   };
@@ -334,6 +372,12 @@ function str(value: unknown, max: number): string | null {
 function orderOf(value: unknown, fallback: number): number {
   const n = Number(value);
   return Number.isFinite(n) ? Math.trunc(n) : fallback;
+}
+
+function accentOf(value: unknown): string | undefined {
+  if (typeof value !== "string") return undefined;
+  if (value === "" || /^#[0-9a-f]{6}$/i.test(value)) return value;
+  throw new ContentError(400, "Category colour must look like #RRGGBB", "INVALID_SNAPSHOT");
 }
 
 /** Validates and normalizes an incoming snapshot. Throws ContentError(400). */
@@ -435,6 +479,10 @@ export function validateSnapshot(raw: unknown): ContentSnapshot {
       description,
       sortOrder: orderOf(col.sortOrder, collections.length),
       isSystem: Boolean(col.isSystem),
+      icon: typeof col.icon === "string" ? col.icon.trim().slice(0, 40) : undefined,
+      accent: accentOf(col.accent),
+      showOnHome: typeof col.showOnHome === "boolean" ? col.showOnHome : undefined,
+      showOnRead: typeof col.showOnRead === "boolean" ? col.showOnRead : undefined,
       categories,
     });
   }
@@ -448,7 +496,8 @@ export function validateSnapshot(raw: unknown): ContentSnapshot {
 /** Applies a validated snapshot to the published tables inside [tx]. */
 async function applySnapshot(
   tx: Parameters<Parameters<typeof db.transaction>[0]>[0],
-  snapshot: ContentSnapshot
+  snapshot: ContentSnapshot,
+  nextVersion: number
 ) {
   const existingCollections = await tx.select().from(contentCollections);
   const existingCategories = await tx.select().from(contentCategories);
@@ -487,6 +536,11 @@ async function applySnapshot(
           description: col.description,
           sortOrder: col.sortOrder,
           isSystem: Boolean((byId ?? bySlug)?.isSystem) || col.isSystem,
+          // undefined leaves the stored value untouched.
+          icon: col.icon,
+          accent: col.accent,
+          showOnHome: col.showOnHome,
+          showOnRead: col.showOnRead,
         })
         .where(eq(contentCollections.id, resolvedId));
     } else {
@@ -497,6 +551,10 @@ async function applySnapshot(
         description: col.description,
         sortOrder: col.sortOrder,
         isSystem: col.isSystem,
+        icon: col.icon,
+        accent: col.accent,
+        showOnHome: col.showOnHome,
+        showOnRead: col.showOnRead,
       });
     }
   }
@@ -531,8 +589,8 @@ async function applySnapshot(
         keepDocumentIds.add(doc.id);
         const old = existingDocsById.get(doc.id);
         const excerpt = markdownExcerpt(doc.content);
-        const contentHash = createHash("sha256").update(doc.content).digest("hex");
-        const entries = parseContentEntries(doc.content);
+        const contentHash = hashOf(doc.content);
+        const entryCount = countPassages(doc.content);
         if (old) {
           const changed =
             old.contentHash !== contentHash ||
@@ -553,7 +611,8 @@ async function applySnapshot(
               sortOrder: doc.sortOrder,
               version: changed ? old.version + 1 : old.version,
               contentHash,
-              entryCount: entries.length,
+              entryCount,
+              changedVersion: changed ? nextVersion : old.changedVersion,
               updatedAt: changed ? now : old.updatedAt,
             })
             .where(eq(contentDocuments.id, doc.id));
@@ -568,10 +627,18 @@ async function applySnapshot(
             sortOrder: doc.sortOrder,
             version: 1,
             contentHash,
-            entryCount: entries.length,
+            entryCount,
+            changedVersion: nextVersion,
           });
         }
       }
+    }
+  }
+
+  // A document that was deleted earlier and is published again is live once more.
+  for (const id of keepDocumentIds) {
+    if (!existingDocsById.has(id)) {
+      await tx.delete(contentDeletions).where(eq(contentDeletions.documentId, id));
     }
   }
 
@@ -579,6 +646,13 @@ async function applySnapshot(
   for (const doc of existingDocuments) {
     if (!keepDocumentIds.has(doc.id)) {
       await tx.delete(contentDocuments).where(eq(contentDocuments.id, doc.id));
+      await tx
+        .insert(contentDeletions)
+        .values({ documentId: doc.id, deletedVersion: nextVersion })
+        .onConflictDoUpdate({
+          target: contentDeletions.documentId,
+          set: { deletedVersion: nextVersion, deletedAt: now },
+        });
     }
   }
   for (const cat of existingCategories) {
@@ -634,19 +708,51 @@ export function registerContentRoutes(app: Hono<any>) {
 
   app.get("/content/manifest", async (c: Ctx) => {
     await ensureSeed();
-    parsedEntriesReady = false;
     const tree = await buildPublishedTree();
     return c.json({ version: tree.version, items: tree.collections });
   });
 
+  /**
+   * What changed since content version N. The tree is metadata only and is the
+   * authority on what exists; changed/deleted tell the client what to fetch and
+   * drop. An unknown or newer `since` gets a full answer.
+   */
+  app.get("/content/changes", async (c: Ctx) => {
+    await ensureSeed();
+    const tree = await buildPublishedTree();
+    const raw = Number(c.req.query("since") ?? 0);
+    const since = Number.isInteger(raw) && raw > 0 && raw <= tree.version ? raw : 0;
+    if (since === tree.version) {
+      return c.json({ version: tree.version, since, unchanged: true });
+    }
+    const changed = tree.collections
+      .flatMap((col) => col.categories)
+      .flatMap((cat) => cat.documents)
+      .filter((doc) => since === 0 || doc.changedVersion > since)
+      .map((doc) => doc.id);
+    const deleted = await db
+      .select({ id: contentDeletions.documentId })
+      .from(contentDeletions)
+      .where(gt(contentDeletions.deletedVersion, since));
+    return c.json({
+      version: tree.version,
+      since,
+      unchanged: false,
+      items: tree.collections,
+      changed,
+      deleted: deleted.map((row) => row.id),
+    });
+  });
+
   app.get("/content/collections", async (c: Ctx) => {
     await ensureSeed();
-    parsedEntriesReady = false;
     const tree = await buildPublishedTree();
     const hash = createHash("sha1");
     hash.update(`v${tree.version};`);
     for (const col of tree.collections) {
-      hash.update(`${col.id}:${col.title}:${col.description}:${col.sortOrder};`);
+      hash.update(
+        `${col.id}:${col.title}:${col.description}:${col.sortOrder}:${col.icon}:${col.accent}:${col.showOnHome}:${col.showOnRead};`
+      );
       for (const cat of col.categories) {
         hash.update(`c${cat.id}:${cat.title}:${cat.description}:${cat.sortOrder};`);
         for (const doc of cat.documents) {
@@ -698,8 +804,7 @@ export function registerContentRoutes(app: Hono<any>) {
         .limit(1);
       isBookmarked = marks.length > 0;
     }
-    const entries = await db.select().from(contentEntries).where(eq(contentEntries.documentId, id)).orderBy(asc(contentEntries.number));
-    return c.json({ document: { ...documentJson(row), entries }, isBookmarked });
+    return c.json({ document: documentJson(row), isBookmarked });
   });
 
   app.get("/content/random", async (c: Ctx) => {
@@ -800,7 +905,7 @@ export function registerContentRoutes(app: Hono<any>) {
   });
 
   /* ---------------- admin content workspace (draft + publish) ---------------- */
-  // `/admin/*` is gated by the middleware in app.ts (admin JWT or ADMIN_EMAIL user).
+  // `/admin/*` is gated by the middleware in app.ts (admin JWT or verified allowlisted user).
 
   app.get("/admin/content/workspace", async (c: Ctx) => {
     await ensureSeed();
@@ -949,7 +1054,7 @@ export function registerContentRoutes(app: Hono<any>) {
         throw new ContentError(400, "There are no changes to publish", "EMPTY_DRAFT");
       }
 
-      await applySnapshot(tx, snapshot);
+      await applySnapshot(tx, snapshot, meta.version + 1);
       const [updatedMeta] = await tx
         .update(contentMeta)
         .set({ version: sql`${contentMeta.version} + 1`, updatedAt: new Date() })
@@ -965,7 +1070,6 @@ export function registerContentRoutes(app: Hono<any>) {
       // Audit failure must not undo a successful publish.
     }
 
-    parsedEntriesReady = false;
     const tree = await buildPublishedTree();
     return c.json({ version: result.version, items: tree.collections });
   });
@@ -974,7 +1078,6 @@ export function registerContentRoutes(app: Hono<any>) {
   // collection/category/document operations described in the plan.
   app.get("/admin/content/collections", async (c: Ctx) => {
     await ensureSeed();
-    parsedEntriesReady = false;
     const tree = await buildPublishedTree();
     return c.json({ version: tree.version, items: tree.collections });
   });
