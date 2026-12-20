@@ -120,6 +120,12 @@ private sealed interface ReadRoute {
     data class Editor(val slug: String, val docId: String?) : ReadRoute
 }
 
+private fun ReadRequest.route(): ReadRoute = when (this) {
+    is ReadRequest.Category -> ReadRoute.Category(slug)
+    is ReadRequest.Page -> ReadRoute.Reader(slug, docId, "", null, from = null)
+    is ReadRequest.Passage -> ReadRoute.Passage(slug, docId, key, from = null)
+}
+
 /** [onReturn] goes back to the tab whose [request] opened a page. */
 @Composable
 internal fun ReadHost(
@@ -139,7 +145,8 @@ internal fun ReadHost(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val token = CloudSession.token
-    var route by remember { mutableStateOf<ReadRoute>(ReadRoute.Library) }
+    // Starts where it was asked to, without showing the library first.
+    var route by remember { mutableStateOf(request?.route() ?: ReadRoute.Library) }
     val admin = remember { AdminContentState(repo, scope, onPublished) }
     var movingDoc by remember { mutableStateOf<DisplayDoc?>(null) }
     var pickingFor by remember { mutableStateOf<Pair<String, String?>?>(null) } // category id, document to replace
@@ -149,12 +156,7 @@ internal fun ReadHost(
     LaunchedEffect(token) { repo.syncBookmarks(token) }
 
     LaunchedEffect(request) {
-        route = when (request) {
-            null -> return@LaunchedEffect
-            is ReadRequest.Category -> ReadRoute.Category(request.slug)
-            is ReadRequest.Page -> ReadRoute.Reader(request.slug, request.docId, "", null, from = null)
-            is ReadRequest.Passage -> ReadRoute.Passage(request.slug, request.docId, request.key, from = null)
-        }
+        route = request?.route() ?: return@LaunchedEffect
         onRequestHandled()
     }
 
@@ -163,7 +165,8 @@ internal fun ReadHost(
         value = admin.working?.let { withContext(Dispatchers.Default) { it.collections.map { c -> c.display() } } }
     }
     val published = remember(tree) { tree?.collections?.map { it.display() } }
-    val collections = if (manageMode && admin.working != null) draft else published
+    // The published library stays on screen until the draft is ready, so nothing is drawn twice.
+    val collections = if (manageMode && admin.working != null) draft ?: published else published
 
     fun startPicking(collectionId: String, replaceId: String?, launch: () -> Unit) {
         pickingFor = collectionId to replaceId

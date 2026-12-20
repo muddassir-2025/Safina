@@ -478,7 +478,7 @@ internal fun ReaderScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                Text(error ?: "Loading…", fontSize = 14.sp, color = SafinaMuted, textAlign = TextAlign.Center)
+                Text(error ?: if (slow()) "Loading…" else "", fontSize = 14.sp, color = SafinaMuted, textAlign = TextAlign.Center)
                 if (error != null) TextButton(onClick = { attempt++ }) { Text("Try again", color = SafinaAccent) }
             }
         }
@@ -528,6 +528,17 @@ internal fun ReaderScreen(
 /* ------------------------------------------------------------------ */
 /* Single passage                                                      */
 /* ------------------------------------------------------------------ */
+
+/** False for the first moment, so a page that opens at once doesn't flash "Loading…". */
+@Composable
+private fun slow(): Boolean {
+    var slow by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        kotlinx.coroutines.delay(400)
+        slow = true
+    }
+    return slow
+}
 
 private class LoadedPage(val docId: String, val title: String, val passages: List<Passage>)
 
@@ -630,7 +641,7 @@ internal fun PassageScreen(
         if (passage == null) {
             Box(Modifier.fillMaxSize().padding(32.dp), contentAlignment = Alignment.Center) {
                 Text(
-                    if (failed || passages != null) "This passage is no longer available." else "Loading…",
+                    if (failed || passages != null) "This passage is no longer available." else if (slow()) "Loading…" else "",
                     fontSize = 14.sp,
                     color = SafinaMuted,
                     textAlign = TextAlign.Center
@@ -682,48 +693,49 @@ internal fun PassageScreen(
                     if (it.visibleIn(shownLanguage)) DocBlockView(it, "", repo.readerFontSize)
                 }
             }
-            Spacer(Modifier.height(18.dp))
-        }
-        Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                val previous = passages.getOrNull(position - 1)
-                val next = passages.getOrNull(position + 1)
-                PillButton(
-                    label = "Previous",
-                    enabled = previous != null,
-                    leading = Icons.AutoMirrored.Filled.ArrowBack,
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    onClick = { previous?.let { onOpen(docId, it.key) } }
-                )
-                PillButton(
-                    label = "Next",
-                    enabled = next != null,
-                    trailing = Icons.AutoMirrored.Filled.ArrowForward,
-                    modifier = Modifier.weight(1f).height(52.dp),
-                    onClick = { next?.let { onOpen(docId, it.key) } }
-                )
-            }
-            Spacer(Modifier.height(12.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                FilledPill(
-                    label = "New $collectionTitle",
-                    icon = Icons.Filled.Refresh,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        scope.launch {
-                            repo.randomPassage(collectionSlug, docId, passageKey)?.let { onOpen(it.docId, it.key) }
+            Spacer(Modifier.height(20.dp))
+            // Right where the text ends, however short or long it is.
+            Column(Modifier.fillMaxWidth().padding(bottom = 18.dp)) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    val previous = passages.getOrNull(position - 1)
+                    val next = passages.getOrNull(position + 1)
+                    PillButton(
+                        label = "Previous",
+                        enabled = previous != null,
+                        leading = Icons.AutoMirrored.Filled.ArrowBack,
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        onClick = { previous?.let { onOpen(docId, it.key) } }
+                    )
+                    PillButton(
+                        label = "Next",
+                        enabled = next != null,
+                        trailing = Icons.AutoMirrored.Filled.ArrowForward,
+                        modifier = Modifier.weight(1f).height(52.dp),
+                        onClick = { next?.let { onOpen(docId, it.key) } }
+                    )
+                }
+                Spacer(Modifier.height(12.dp))
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    FilledPill(
+                        label = "New $collectionTitle",
+                        icon = Icons.Filled.Refresh,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            scope.launch {
+                                repo.randomPassage(collectionSlug, docId, passageKey)?.let { onOpen(it.docId, it.key) }
+                            }
                         }
-                    }
-                )
-                PillButton(
-                    label = "Copy",
-                    icon = Icons.Filled.ContentCopy,
-                    modifier = Modifier.weight(1f),
-                    onClick = {
-                        clipboard.setText(AnnotatedString("$title · ${passage.label}\n\n${passage.plainText}"))
-                        toast(context, "Copied")
-                    }
-                )
+                    )
+                    PillButton(
+                        label = "Copy",
+                        icon = Icons.Filled.ContentCopy,
+                        modifier = Modifier.weight(1f),
+                        onClick = {
+                            clipboard.setText(AnnotatedString("$title · ${passage.label}\n\n${passage.plainText}"))
+                            toast(context, "Copied")
+                        }
+                    )
+                }
             }
         }
     }
