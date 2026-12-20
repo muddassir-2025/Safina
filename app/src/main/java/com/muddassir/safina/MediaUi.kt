@@ -21,6 +21,9 @@ import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -233,6 +236,9 @@ class MediaWebState(private val context: Context) {
         private set
 
     var menuOpen by mutableStateOf(false)
+
+    /** The list of reported videos, opened from the menu. */
+    var reportedOpen by mutableStateOf(false)
 
     internal fun changeRules(next: MediaRules) {
         rules = next
@@ -736,6 +742,7 @@ fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
         }
     }
     if (webState.menuOpen) MediaMenu(webState)
+    if (webState.reportedOpen) ReportedVideosMenu(webState)
 }
 
 /** Shown for a few seconds after a report, above the floating bar. */
@@ -786,7 +793,10 @@ private fun MediaMenu(state: MediaWebState) {
             SettingsToggleRow("Global protection", "Also leave out channels that Safina protects everyone from", rules.protection) {
                 state.changeRules(rules.copy(protection = !rules.protection))
             }
-            if (state.reportedVideos.isNotEmpty()) ReportedVideos(state)
+            MenuLink("Videos you reported (${state.reportedVideos.size})") {
+                state.menuOpen = false
+                state.reportedOpen = true
+            }
             MenuHeading("Account")
             MenuLink("Switch account and YouTube settings") { state.open(SETTINGS_URL) }
         }
@@ -794,23 +804,54 @@ private fun MediaMenu(state: MediaWebState) {
 }
 
 /** Every video this user reported, each with a way back. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun ReportedVideos(state: MediaWebState) {
-    var open by remember { mutableStateOf(false) }
-    MenuLink(if (open) "Videos you reported" else "Videos you reported (${state.reportedVideos.size})") { open = !open }
-    if (!open) return
-    state.reportedVideos.take(100).forEach { (id, title) ->
-        Row(
-            Modifier.fillMaxWidth().padding(start = 20.dp, end = 8.dp),
-            verticalAlignment = Alignment.CenterVertically
+private fun ReportedVideosMenu(state: MediaWebState) {
+    fun close() {
+        state.reportedOpen = false
+        state.openMenu()
+    }
+    ModalBottomSheet(
+        onDismissRequest = { close() },
+        sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        containerColor = SafinaSurface
+    ) {
+        Text(
+            "Videos you reported",
+            fontSize = 20.sp, color = SafinaInk, fontFamily = FontFamily.Serif,
+            modifier = Modifier.padding(horizontal = 20.dp)
+        )
+        Text(
+            if (state.reportedVideos.isEmpty()) "You haven't reported any videos."
+            else "These are hidden from you. Reported one by mistake? Show it again.",
+            fontSize = 13.sp, lineHeight = 18.sp, color = SafinaMuted,
+            modifier = Modifier.padding(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 12.dp)
+        )
+        LazyColumn(
+            Modifier.fillMaxWidth().weight(1f, fill = false),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Text(
-                title.ifBlank { "Untitled video" },
-                fontSize = 14.5.sp, lineHeight = 20.sp, color = SafinaInk,
-                maxLines = 2, overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            TextButton(onClick = { state.showAgain(id) }) { Text("Show again", fontSize = 14.sp, color = SafinaAccent) }
+            items(state.reportedVideos, key = { it.first }) { (id, title) ->
+                Row(
+                    Modifier
+                        .animateItem()
+                        .fillMaxWidth()
+                        .glass(RoundedCornerShape(16.dp))
+                        .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        title.ifBlank { "Untitled video" },
+                        fontSize = 14.5.sp, lineHeight = 20.sp, color = SafinaInk,
+                        maxLines = 2, overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    TextButton(onClick = { state.showAgain(id) }) {
+                        Text("Show again", fontSize = 14.sp, color = SafinaAccent, fontWeight = FontWeight.Medium)
+                    }
+                }
+            }
         }
     }
 }
