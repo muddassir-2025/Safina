@@ -28,4 +28,11 @@ class HomeCardsTest {
         listOf("dhikr", "quran", "category:hadith", "diary"),
         keys(mapOf("diary" to true, "page:gone" to true), listOf("dhikr", "category:removed", "quran"))
     )
+
+    @Test
+    fun cardsWithASwitchAreListedEvenWhenOff() {
+        val list = homeCardList(tree, mapOf("category:hadith" to false), listOf("diary", "quran"))
+        assertEquals(listOf("diary", "quran", "category:hadith", "repository", "dhikr"), list.map { it.key })
+        assertEquals(listOf("quran", "dhikr"), list.filter { it.on }.map { it.key })
+    }
 }

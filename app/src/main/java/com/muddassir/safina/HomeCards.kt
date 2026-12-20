@@ -2,7 +2,6 @@ package com.muddassir.safina
 
 import android.content.Context
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +18,7 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DragHandle
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -28,6 +28,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -40,18 +42,32 @@ internal const val DHIKR_CARD = "dhikr"
 internal fun categoryCard(slug: String) = "category:$slug"
 internal fun pageCard(docId: String) = "page:$docId"
 
-/** A card that is or can be on Home, as listed when arranging them. */
-internal data class HomeEntry(val key: String, val title: String, val subtitle: String)
+/** Cards with a switch, listed even when they are off. The others are added from Read. */
+private val SWITCH_CARDS = setOf(
+    QURAN_CARD, categoryCard(BundledHadith.COLLECTION_SLUG), categoryCard("nothing_but_facts"), REPOSITORY_CARD, DIARY_CARD, DHIKR_CARD
+)
+
+/** A card as listed when arranging Home. */
+internal data class HomeEntry(
+    val key: String, val title: String, val subtitle: String,
+    val on: Boolean = true, val hasSwitch: Boolean = false
+)
+
+/** The cards on Home, in order. */
+internal fun homeEntries(tree: ContentTree?, chosen: Map<String, Boolean>, order: List<String>) =
+    homeCardList(tree, chosen, order).filter { it.on }
 
 /**
- * The cards on Home, in order. [chosen] is what the user added or removed; a
+ * The cards on Home and those with a switch, in order. [chosen] is what the user added or removed; a
  * category they never touched follows the admin's setting. What is no longer
  * published is left out. Cards that aren't in [order] come last.
  */
-internal fun homeEntries(tree: ContentTree?, chosen: Map<String, Boolean>, order: List<String>): List<HomeEntry> {
+internal fun homeCardList(tree: ContentTree?, chosen: Map<String, Boolean>, order: List<String>): List<HomeEntry> {
     val all = buildList {
         fun add(key: String, title: String, subtitle: String, byDefault: Boolean) {
-            if (chosen[key] ?: byDefault) add(HomeEntry(key, title, subtitle))
+            val on = chosen[key] ?: byDefault
+            val hasSwitch = key in SWITCH_CARDS
+            if (on || hasSwitch) add(HomeEntry(key, title, subtitle, on, hasSwitch))
         }
         add(QURAN_CARD, "Quran", "", true)
         tree?.collections.orEmpty().forEach { add(categoryCard(it.slug), it.title, "Category", it.showOnHome) }
@@ -78,8 +94,8 @@ internal class HomeChoices(context: Context) {
     fun set(key: String, on: Boolean) {
         chosen = chosen + (key to on)
         prefs.edit().putBoolean(key, on).apply()
-        // Added again, it comes last like any new card.
-        if (key in order) arrange(order - key)
+        // Added again, it comes last like any new card. One with a switch keeps its place.
+        if (key in order && key !in SWITCH_CARDS) arrange(order - key)
     }
 
     fun arrange(keys: List<String>) {
@@ -101,11 +117,11 @@ internal fun homeMenuEntry(choices: HomeChoices, key: String, byDefault: Boolean
     }
 }
 
-/** Only what is on Home, however much there is in Read. */
+/** The cards with a switch and what was added from Read, however much there is in Read. */
 @Composable
 internal fun HomeCardsScreen(tree: ContentTree?, choices: HomeChoices, onOpenRead: () -> Unit, onClose: () -> Unit) {
     BackHandler { onClose() }
-    val entries = homeEntries(tree, choices.chosen, choices.order)
+    val entries = homeCardList(tree, choices.chosen, choices.order)
     val keys = entries.map { it.key }
     val listState = rememberLazyListState()
     val reorder = rememberDragReorder(listState, keys)
@@ -113,7 +129,7 @@ internal fun HomeCardsScreen(tree: ContentTree?, choices: HomeChoices, onOpenRea
     removing?.let { entry ->
         ConfirmDialog(
             "Remove “${entry.title}” from Home?",
-            if (entry.key == DHIKR_CARD) "You can add it back on this page." else "It stays in Read, and you can add it back from there.",
+            "It stays in Read, and you can add it back from there.",
             confirm = "Remove", danger = true, onDismiss = { removing = null }
         ) {
             removing = null
@@ -123,7 +139,7 @@ internal fun HomeCardsScreen(tree: ContentTree?, choices: HomeChoices, onOpenRea
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Cards on Home", onClose)
         Text(
-            "Hold and drag to change the order. To add a card, tap its three dots in Read and choose Add to Home.",
+            "Hold and drag to change the order. To add another category or page, tap its three dots in Read and choose Add to Home.",
             fontSize = 13.sp, lineHeight = 19.sp, color = SafinaMuted,
             modifier = Modifier.padding(start = 22.dp, end = 22.dp, bottom = 10.dp)
         )
@@ -142,25 +158,25 @@ internal fun HomeCardsScreen(tree: ContentTree?, choices: HomeChoices, onOpenRea
                     Spacer(Modifier.width(12.dp))
                     Column(Modifier.weight(1f)) {
                         Text(
-                            entry.title, fontSize = 15.sp, color = SafinaInk, fontWeight = FontWeight.Medium,
+                            entry.title, fontSize = 15.sp, color = if (entry.on) SafinaInk else SafinaMuted, fontWeight = FontWeight.Medium,
                             maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                         if (entry.subtitle.isNotBlank()) Text(
                             entry.subtitle, fontSize = 12.sp, color = SafinaMuted, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = { removing = entry }) {
+                    if (entry.hasSwitch) Switch(
+                        checked = entry.on,
+                        onCheckedChange = { choices.set(entry.key, it) },
+                        modifier = Modifier.padding(end = 8.dp).semantics { contentDescription = "${entry.title} on Home" }
+                    ) else IconButton(onClick = { removing = entry }) {
                         Icon(Icons.Filled.Close, contentDescription = "Remove ${entry.title} from Home", tint = SafinaMuted)
                     }
                 }
             }
             item(key = "add") {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Spacer(Modifier.height(4.dp))
-                    // Dhikr isn't in Read, so this is its way back.
-                    if (DHIKR_CARD !in keys) {
-                        AdminActionButton("Add Dhikr", { choices.set(DHIKR_CARD, true) }, Modifier.fillMaxWidth())
-                    }
+                Column {
+                    Spacer(Modifier.height(14.dp))
                     AdminActionButton("Add cards from Read", onOpenRead, Modifier.fillMaxWidth())
                 }
             }
