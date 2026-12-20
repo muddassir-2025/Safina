@@ -58,6 +58,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -185,6 +186,9 @@ fun SessionScreen(
         }
     }
 
+    // The gesture below outlives this composition; it must see the settings as they are now.
+    val latestTap by rememberUpdatedState(::onTapAt)
+
     fun inkFor(z: Zikr?, p: Float): Color = when {
         z == null -> HtmlLightInk
         z.sceneId.startsWith(HTML_SCENE_PREFIX) ->
@@ -219,7 +223,7 @@ fun SessionScreen(
                 // Only the scene area counts taps, so the settings control never adds a count.
                 .pointerInput(currentPage, cards.size) {
                     detectTapGestures { point ->
-                        onTapAt(point.x / size.width, point.y / size.height)
+                        latestTap(point.x / size.width, point.y / size.height)
                     }
                 }
         ) { page ->
