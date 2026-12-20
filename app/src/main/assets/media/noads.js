@@ -1,12 +1,27 @@
-/* Runs before YouTube's own scripts and removes ads from the data its player receives. */
+/* Runs before YouTube's own scripts removes ads from the data its player receives, and keeps
+   what the uploader said about each video for page.js. */
 (function () {
   if (window.__safinaNoAds) return;
   window.__safinaNoAds = true;
   var AD_KEYS = ['adPlacements', 'adSlots', 'playerAds', 'adBreakHeartbeatParams'];
+  var videos = window.__safinaVideos = {};
+  function remember(part) {
+    var details = part.videoDetails;
+    if (!details || !details.videoId) return;
+    var about = (part.microformat || {}).playerMicroformatRenderer || {};
+    videos[details.videoId] = {
+      title: details.title || '',
+      tags: details.keywords || [],
+      description: details.shortDescription || '',
+      unsafe: about.isFamilySafe === false
+    };
+  }
   function prune(data) {
     if (data && typeof data === 'object') {
       [data, data.playerResponse].forEach(function (part) {
-        if (part && typeof part === 'object') AD_KEYS.forEach(function (key) { if (key in part) delete part[key]; });
+        if (!part || typeof part !== 'object') return;
+        AD_KEYS.forEach(function (key) { if (key in part) delete part[key]; });
+        remember(part);
       });
     }
     return data;

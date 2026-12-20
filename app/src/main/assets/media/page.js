@@ -59,6 +59,11 @@
     #safina-icons { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; z-index: 2; }
     #safina-icons.searching { display: none; }
     header.mobile-topbar-header:has(#safina-icons) .mobile-topbar-title { visibility: hidden; }
+    [data-safina-explicit] { display: none !important; }
+    #safina-cover { display: none; position: fixed; left: 0; right: 0; top: 48px; bottom: 0; z-index: 1000; padding: 35vh 32px 0;
+      text-align: center; font: 500 16px/1.5 Roboto, sans-serif; background: #fff; color: #0f0f0f; }
+    @media (prefers-color-scheme: dark) { #safina-cover { background: #0f0f0f; color: #f1f1f1; } }
+    html.safina-covered #safina-cover { display: block; }
     .safina-icon { width: 40px; height: 48px; padding: 12px 8px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
     .safina-icon.on, #safina-gear { opacity: 1; }
     .safina-icon svg { width: 24px; height: 24px; display: block; fill: currentColor; }
@@ -131,6 +136,7 @@
   function saveList() {
     var ids = [];
     document.querySelectorAll('a[href*="/shorts/"]').forEach(function (a) {
+      if (a.closest('[data-safina-explicit]')) return;
       var id = shortId(new URL(a.href, location.href).pathname);
       if (id && ids.indexOf(id) < 0) ids.push(id);
     });
@@ -169,6 +175,64 @@
       e.stopImmediatePropagation();
     }, { capture: true, passive: false });
   });
+
+  /* ---------------- explicit content ---------------- */
+
+  var CARDS = 'ytm-rich-item-renderer, ytm-video-with-context-renderer, ytm-compact-video-renderer, ytm-media-item, ' +
+    'ytm-video-card-renderer, ytm-shorts-lockup-view-model, yt-lockup-view-model, ytm-playlist-video-renderer, ' +
+    'ytm-playlist-panel-video-renderer, ytm-playlist-card-renderer, ytm-compact-playlist-renderer, ytm-compact-channel-renderer, ' +
+    'ytm-channel-renderer, ytm-backstage-post-thread-renderer, ytm-post-renderer, ytm-compact-radio-renderer, ' +
+    'yt-searchbox [role="option"], yt-searchbox [class*="uggestion"] li, ytm-search-suggestions li';
+  var explicit = window.__safinaExplicit || function () { return false; };
+  var checked = new WeakMap();
+
+  function hideExplicit() {
+    document.querySelectorAll(CARDS).forEach(function (card) {
+      // Cards are reused for other videos while scrolling.
+      var text = card.textContent;
+      if (checked.get(card) === text) return;
+      checked.set(card, text);
+      var labels = [].map.call(card.querySelectorAll('[aria-label]'), function (e) { return e.getAttribute('aria-label'); });
+      card.toggleAttribute('data-safina-explicit', explicit(text) || labels.some(function (label) { return explicit(label); }));
+    });
+  }
+
+  /** Why the open page must not be shown, or null. */
+  function refusal() {
+    var query = new URLSearchParams(location.search);
+    if (/^\/results|\/search$/.test(location.pathname)) {
+      return explicit(query.get('search_query') || query.get('query'), true) ? 'No results found' : null;
+    }
+    var id = location.pathname === '/watch' ? query.get('v') : shortId(location.pathname);
+    var video = id && (window.__safinaVideos || {})[id];
+    var bad = explicit(document.title);
+    if (video) {
+      var hashtags = (video.description.match(/#[^\s#]+/g) || []);
+      var marks = video.tags.concat(hashtags).filter(function (tag) { return explicit(tag); });
+      // One odd tag can be a mistake; two are not. Advice in the title clears the tags.
+      bad = bad || video.unsafe || explicit(video.title) || marks.length > 1 && explicit(video.title + ' . ' + marks.join(' . '));
+    }
+    return bad ? 'This video is hidden' : null;
+  }
+  function guard() {
+    var reason = refusal(), cover = document.getElementById('safina-cover');
+    document.documentElement.classList.toggle('safina-covered', !!reason);
+    if (!reason) return;
+    if (!cover && document.body) {
+      cover = document.createElement('div');
+      cover.id = 'safina-cover';
+      document.body.appendChild(cover);
+    }
+    if (cover) cover.textContent = reason;
+    document.querySelectorAll('video').forEach(function (v) { v.muted = true; if (!v.paused) v.pause(); });
+  }
+
+  var queued = false;
+  function scan() { queued = false; hideExplicit(); guard(); }
+  // A frame callback runs before the new cards are drawn.
+  new MutationObserver(function () {
+    if (!queued) { queued = true; requestAnimationFrame(scan); }
+  }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
 
   /* ---------------- taps ---------------- */
 
@@ -238,6 +302,8 @@
     else if (!locked) locked = id;
     else if (locked !== id) location.replace('/shorts/' + locked);
     addIcons();
+    hideExplicit();
+    guard();
     // The app keeps Restricted Mode on, so YouTube's switch for it would only mislead.
     if (path.indexOf('/select_site') === 0) {
       document.querySelectorAll('ytm-setting-boolean-renderer').forEach(function (row) {

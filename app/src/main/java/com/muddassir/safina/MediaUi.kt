@@ -194,7 +194,9 @@ class MediaWebState(private val context: Context) {
     }
 
     private val prefs = context.getSharedPreferences("media", Context.MODE_PRIVATE)
-    private val pageScript by lazy { context.assets.open("media/page.js").bufferedReader().use { it.readText() } }
+    private val pageScript by lazy { script("explicit.js") + "\n" + script("page.js") }
+
+    private fun script(name: String) = context.assets.open("media/$name").bufferedReader().use { it.readText() }
 
     internal var rules by mutableStateOf(
         MediaRules().let {
@@ -286,8 +288,7 @@ class MediaWebState(private val context: Context) {
             setAcceptThirdPartyCookies(view, true)
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            val noAds = context.assets.open("media/noads.js").bufferedReader().use { it.readText() }
-            WebViewCompat.addDocumentStartJavaScript(view, noAds, setOf("https://*.youtube.com"))
+            WebViewCompat.addDocumentStartJavaScript(view, script("noads.js"), setOf("https://*.youtube.com"))
         }
         view.setBackgroundColor(if (dark) 0xFF0F0F0F.toInt() else Color.WHITE)
         view.settings.apply {
