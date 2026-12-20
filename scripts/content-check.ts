@@ -231,6 +231,26 @@ async function main() {
   const removed = await call(`/content/changes?since=${legacyPublish.json.version}`);
   check("changes reports the deletion", removed.json?.deleted?.includes(docId) === true, removed.json?.deleted);
 
+  // Learn Islam can be deleted and stays deleted; Hadith can't be.
+  const publishAs = (version: number, collections: any[]) =>
+    call("/admin/content/publish", {
+      method: "POST",
+      headers: jsonHeaders(token),
+      body: JSON.stringify({ baseVersion: version, revision: null, snapshot: { collections } }),
+    });
+  const system = Object.fromEntries((finalTree.json?.items ?? []).map((c: any) => [c.slug, c.isSystem]));
+  check("only hadith is protected", system.hadith === true && system.learn_islam === false, system);
+  const without = [
+    { id: colId, slug, title: "Other", description: "", sortOrder: 0, isSystem: true, categories: [] },
+  ];
+  const deleted = await publishAs(restore.json.version, without);
+  check("publish without learn_islam 200", deleted.status === 200, deleted.text.slice(0, 200));
+  const left = ((await call("/content/collections")).json?.items ?? []).map((c: any) => c.slug);
+  check("learn_islam stays deleted, hadith stays", !left.includes("learn_islam") && left.includes("hadith"), left);
+  const back = await publishAs(deleted.json.version, originalSnapshot.collections);
+  const again = ((await call("/content/collections")).json?.items ?? []).map((c: any) => c.slug).sort();
+  check("original categories restored", back.status === 200 && JSON.stringify(again) === JSON.stringify([...finalSlugs].sort()), again);
+
   if (failures > 0) {
     console.error(`\n${failures} content check(s) failed`);
     process.exit(1);

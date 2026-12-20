@@ -39,7 +39,8 @@ const MAX_CATEGORY_TITLE = 120;
 const MAX_DOC_TITLE = 200;
 const MAX_DOC_BYTES = 1024 * 1024;
 
-const SYSTEM_COLLECTIONS = [
+/** What a new database starts with. */
+const SEED_COLLECTIONS = [
   {
     slug: "hadith",
     title: "Hadith",
@@ -53,6 +54,9 @@ const SYSTEM_COLLECTIONS = [
     sortOrder: 2,
   },
 ];
+
+/** The app ships its own Hadith chapters and would show the card again, so it can't be deleted. */
+const isProtected = (slug: string) => slug === "hadith";
 
 /* ------------------------------------------------------------------ */
 /* Types                                                               */
@@ -196,8 +200,16 @@ export function markdownExcerpt(markdown: string, max = 180): string {
 }
 
 /** Ensures the two base collections and the version row exist. Idempotent. */
+/** A draft saved earlier may still carry an older idea of what is protected. */
+function withProtection(snapshot: ContentSnapshot): ContentSnapshot {
+  return { collections: snapshot.collections.map((col) => ({ ...col, isSystem: isProtected(col.slug) })) };
+}
+
 async function ensureSeed() {
-  for (const seed of SYSTEM_COLLECTIONS) {
+  // Only once: a category an admin deleted must not come back.
+  const started = await db.select({ id: contentMeta.id }).from(contentMeta).where(eq(contentMeta.id, META_ID)).limit(1);
+  if (started[0]) return;
+  for (const seed of SEED_COLLECTIONS) {
     await db
       .insert(contentCollections)
       .values({
@@ -205,7 +217,7 @@ async function ensureSeed() {
         title: seed.title,
         description: seed.description,
         sortOrder: seed.sortOrder,
-        isSystem: true,
+        isSystem: isProtected(seed.slug),
         showOnHome: true,
       })
       .onConflictDoNothing({ target: contentCollections.slug });
@@ -304,7 +316,7 @@ async function buildPublishedTree(): Promise<{ version: number; collections: Col
       title: col.title,
       description: col.description,
       sortOrder: col.sortOrder,
-      isSystem: col.isSystem,
+      isSystem: isProtected(col.slug),
       icon: col.icon,
       accent: col.accent,
       showOnHome: col.showOnHome,
@@ -354,7 +366,7 @@ async function buildAdminSnapshot(): Promise<ContentSnapshot> {
       title: col.title,
       description: col.description,
       sortOrder: col.sortOrder,
-      isSystem: col.isSystem,
+      isSystem: isProtected(col.slug),
       icon: col.icon,
       accent: col.accent,
       showOnHome: col.showOnHome,
@@ -480,7 +492,7 @@ export function validateSnapshot(raw: unknown): ContentSnapshot {
       title,
       description,
       sortOrder: orderOf(col.sortOrder, collections.length),
-      isSystem: Boolean(col.isSystem),
+      isSystem: isProtected(slug),
       icon: typeof col.icon === "string" ? col.icon.trim().slice(0, 40) : undefined,
       accent: accentOf(col.accent),
       showOnHome: typeof col.showOnHome === "boolean" ? col.showOnHome : undefined,
@@ -537,7 +549,7 @@ async function applySnapshot(
           title: col.title,
           description: col.description,
           sortOrder: col.sortOrder,
-          isSystem: Boolean((byId ?? bySlug)?.isSystem) || col.isSystem,
+          isSystem: isProtected(slug),
           // undefined leaves the stored value untouched.
           icon: col.icon,
           accent: col.accent,
@@ -552,7 +564,7 @@ async function applySnapshot(
         title: col.title,
         description: col.description,
         sortOrder: col.sortOrder,
-        isSystem: col.isSystem,
+        isSystem: isProtected(slug),
         icon: col.icon,
         accent: col.accent,
         showOnHome: col.showOnHome,
@@ -663,7 +675,7 @@ async function applySnapshot(
     }
   }
   for (const col of existingCollections) {
-    if (!keepCollectionIds.has(col.id) && !col.isSystem) {
+    if (!keepCollectionIds.has(col.id) && !isProtected(col.slug)) {
       await tx.delete(contentCollections).where(eq(contentCollections.id, col.id));
     }
   }
@@ -924,7 +936,7 @@ export function registerContentRoutes(app: Hono<any>) {
         ? {
             baseVersion: draft.baseVersion,
             revision: draft.revision,
-            snapshot: draft.snapshot,
+            snapshot: withProtection(draft.snapshot as ContentSnapshot),
             updatedAt: draft.updatedAt.getTime(),
             updatedBy: draft.updatedBy,
           }
