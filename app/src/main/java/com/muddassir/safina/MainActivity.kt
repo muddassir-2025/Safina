@@ -413,7 +413,7 @@ fun ZikrApp() {
     val colorScheme = if (darkMode) darkColorScheme(
         primary = palette.accent, onPrimary = palette.onInk,
         // Slider tracks; dialogs and menus.
-        secondaryContainer = track, surfaceContainerHigh = palette.surface, surfaceContainerHighest = track,
+        secondaryContainer = track, surfaceContainer = palette.surface, surfaceContainerHigh = palette.surface, surfaceContainerHighest = track,
         primaryContainer = palette.field, onPrimaryContainer = palette.ink,
         background = palette.backdropBottom, onBackground = palette.ink,
         surface = palette.surface, onSurface = palette.ink,
@@ -422,7 +422,7 @@ fun ZikrApp() {
     ) else lightColorScheme(
         primary = palette.accent, onPrimary = palette.onInk,
         // Slider tracks; dialogs and menus.
-        secondaryContainer = track, surfaceContainerHigh = palette.surface, surfaceContainerHighest = track,
+        secondaryContainer = track, surfaceContainer = palette.surface, surfaceContainerHigh = palette.surface, surfaceContainerHighest = track,
         primaryContainer = palette.field, onPrimaryContainer = palette.ink,
         background = palette.backdropBottom, onBackground = palette.ink,
         surface = palette.surface, onSurface = palette.ink,
