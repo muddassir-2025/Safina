@@ -2,9 +2,7 @@ package com.muddassir.safina.quran.ui
 
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -46,14 +44,10 @@ import androidx.compose.material.icons.filled.FormatSize
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -129,9 +123,13 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import com.muddassir.safina.ContinueCard
+import com.muddassir.safina.ListCard
+import com.muddassir.safina.glassCard
+import androidx.compose.foundation.clickable
+import androidx.compose.runtime.produceState
 import com.muddassir.safina.AppBackdrop
 import com.muddassir.safina.AutoScrollButton
-import com.muddassir.safina.glassRim
 import com.muddassir.safina.AutoScrollEffect
 import com.muddassir.safina.AutoScrollSpeed
 import com.muddassir.safina.R
@@ -163,13 +161,7 @@ private fun ArabicTextControls(
     state: QuranHubState,
     onDone: (() -> Unit)? = null
 ) {
-    Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-        shape = RoundedCornerShape(16.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp)
-    ) {
+    Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).glassCard(RoundedCornerShape(20.dp))) {
         Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
@@ -1789,6 +1781,7 @@ private fun BookmarksTab(
             )
 
             QuranBookmarkTab.SURAH -> BookmarkedSurahs(
+                state = state,
                 query = query,
                 starred = starred,
                 onOpen = { state.openSurah(it) },
@@ -1868,12 +1861,14 @@ private fun BookmarkedVerses(
  */
 @Composable
 private fun BookmarkedSurahs(
+    state: QuranHubState,
     query: String,
     starred: List<Int>,
     onOpen: (Int) -> Unit,
     onRemove: (Int) -> Unit
 ) {
     val filtered = remember(starred, query) { filterSurahs(starred, query) }
+    val positions = surahPositions(state)
 
     when {
         starred.isEmpty() -> Text(
@@ -1890,12 +1885,14 @@ private fun BookmarkedSurahs(
         )
         else -> LazyColumn(
             modifier = Modifier.fillMaxSize(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
+            contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             items(filtered, key = { it }) { number ->
                 SurahCard(
                     number = number,
                     starred = true,
+                    position = positions[number],
                     onOpen = { onOpen(number) },
                     onStar = { onRemove(number) }
                 )
@@ -1904,85 +1901,42 @@ private fun BookmarkedSurahs(
     }
 }
 
-/**
- * One surah, as a row of a list: number badge, name, translation, and the star.
- *
- * The star is the card's only control, because it is the only thing the card
- * cannot already say by being tapped: the tap opens the surah, so the arrow that
- * used to sit there pointed at what the reader was already doing. It fills in
- * place the moment it is pressed — [starred] comes from the hub's one set of
- * starred surahs, so the card, the bookmarks tab and the next launch agree.
- */
+/** One surah in the same card as every other list. The star fills in the moment it is pressed. */
 @Composable
 private fun SurahCard(
     number: Int,
     starred: Boolean,
+    position: Int?,
     onOpen: () -> Unit,
     onStar: () -> Unit
 ) {
-    val name = QuranJsonParser.surahName(number)
-    val translation = QuranJsonParser.surahTranslation(number)
+    val verses = QuranJsonParser.surahVerseCount(number)
+    ListCard(
+        number = number,
+        title = QuranJsonParser.surahName(number),
+        subtitle = listOf(QuranJsonParser.surahTranslation(number), surahPlace(position, verses))
+            .filter { it.isNotBlank() }.joinToString(" · "),
+        starred = starred,
+        onStar = onStar,
+        starLabel = stringResource(if (starred) R.string.quran_surah_unstar else R.string.quran_surah_star),
+        opened = position != null,
+        progress = surahProgress(position, verses),
+        onClick = onOpen
+    )
+}
 
-    Card(
-        // Opens the whole surah, not its first verse (§2): the reader scrolls
-        // from here, and the surah's own text is what it needs — nothing to look
-        // up first, so the tap is instant and cannot fail.
-        onClick = onOpen,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
-            .border(1.dp, glassRim(), CardDefaults.shape),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
-        )
-    ) {
-        Row(
-            modifier = Modifier.padding(start = 14.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            // Two-digit number badge.
-            Surface(
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer
-            ) {
-                Text(
-                    text = number.toString().padStart(2, '0'),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            }
-            Spacer(Modifier.width(14.dp))
-            // titleMedium / bodyMedium rather than the smaller pair this list
-            // used: the surah names are the thing the reader came for, not a
-            // dense index they are skimming past.
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = name,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold
-                )
-                if (translation.isNotBlank()) {
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = translation,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-            IconButton(onClick = onStar) {
-                Icon(
-                    imageVector = if (starred) Icons.Filled.Star else Icons.Outlined.StarBorder,
-                    contentDescription = stringResource(
-                        if (starred) R.string.quran_surah_unstar else R.string.quran_surah_star
-                    ),
-                    tint = if (starred) MaterialTheme.colorScheme.primary
-                    else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-        }
-    }
+private fun surahPlace(position: Int?, verses: Int): String =
+    if (position != null && position > 1) "verse $position of $verses" else "$verses verses"
+
+private fun surahProgress(position: Int?, verses: Int): Float =
+    if (position != null && position > 1 && verses > 0) position.toFloat() / verses else 0f
+
+/** Where each surah was left. Read again shortly after, as a surah saves its place while it closes. */
+@Composable
+private fun surahPositions(state: QuranHubState): Map<Int, Int> {
+    fun read() = (1..114).mapNotNull { n -> state.readingPosition(n)?.let { n to it } }.toMap()
+    val positions by produceState(remember { read() }) { delay(300); value = read() }
+    return positions
 }
 
 /**
@@ -2001,6 +1955,7 @@ private fun SurahBrowseList(
     // anything else is a substring of the name or the translation. All from
     // [QuranJsonParser] — bundled data, so filtering is instant with no I/O.
     val surahs = remember(query) { filterSurahs((1..114).toList(), query) }
+    val positions = surahPositions(state)
 
     if (surahs.isEmpty()) {
         Text(
@@ -2014,12 +1969,27 @@ private fun SurahBrowseList(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp)
+        contentPadding = PaddingValues(start = 20.dp, end = 20.dp, top = 4.dp, bottom = 24.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
+        if (query.isBlank()) item(key = "continue") {
+            val last = state.lastSurah()
+            val number = last ?: 1
+            val verses = QuranJsonParser.surahVerseCount(number)
+            ContinueCard(
+                label = if (last != null) "Continue reading" else "Start reading",
+                title = QuranJsonParser.surahName(number),
+                detail = surahPlace(positions[number], verses),
+                progress = surahProgress(positions[number], verses),
+                surpriseLabel = "Open a random surah",
+                onSurprise = { state.openSurah((1..114).random()) }
+            ) { state.openSurah(number) }
+        }
         items(surahs, key = { it }) { number ->
             SurahCard(
                 number = number,
                 starred = state.isSurahStarred(number),
+                position = positions[number],
                 onOpen = { state.openSurah(number) },
                 onStar = { state.toggleSurahBookmarkAt(number) }
             )
@@ -2064,18 +2034,7 @@ private fun VerseSearchRow(
     onRemove: (() -> Unit)? = null,
     highlight: String? = null
 ) {
-    Card(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
-        ),
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.outline.copy(alpha = 0.55f)
-        )
-    ) {
+    Box(Modifier.fillMaxWidth().glassCard(RoundedCornerShape(20.dp)).clickable(onClick = onClick)) {
         Column(modifier = Modifier.padding(start = 16.dp, end = 10.dp, top = 13.dp, bottom = 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(

@@ -288,6 +288,7 @@ fun ZikrApp() {
         val before = counts[zikrId] ?: 0
         counts[zikrId] = value
         store.saveCount(zikrId, value)
+        if (value > before) store.addToToday(value - before)
         val card = cards.firstOrNull { it.id == zikrId }
         if (card != null && before < card.target && value >= card.target) {
             Analytics.sessionCompleted(card.id, card.sceneId, card.target, elapsedSeconds)
@@ -525,6 +526,7 @@ fun ZikrApp() {
                                 }
                             )
                             AppTab.Dhikr -> DhikrScreen(
+                                week = { store.week() },
                                 cards = cards,
                                 counts = counts,
                                 uploaded = uploaded,

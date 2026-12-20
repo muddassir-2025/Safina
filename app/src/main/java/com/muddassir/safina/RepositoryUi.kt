@@ -415,7 +415,7 @@ private fun FileCard(file: RepoFile, actions: FileActions) {
     Row(
         Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(16.dp))
+            .glassCard(RoundedCornerShape(20.dp))
             .clickable { actions.open(file) }
             .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 4.dp)
     ) {
@@ -482,7 +482,7 @@ private fun ChannelList(
                 Row(
                     Modifier
                         .fillMaxWidth()
-                        .glass(RoundedCornerShape(16.dp))
+                        .glassCard(RoundedCornerShape(20.dp))
                         .clickable { onOpen(channel) }
                         .padding(horizontal = 14.dp, vertical = 12.dp),
                     verticalAlignment = Alignment.CenterVertically

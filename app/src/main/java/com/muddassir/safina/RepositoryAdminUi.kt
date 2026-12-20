@@ -64,7 +64,7 @@ internal fun ReportList(
             Row(
                 Modifier
                     .fillMaxWidth()
-                    .glass(RoundedCornerShape(16.dp))
+                    .glassCard(RoundedCornerShape(16.dp))
                     .padding(start = 16.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -147,7 +147,7 @@ internal fun FileReviewScreen(
         CardList {
             item {
                 Column(
-                    Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(16.dp),
+                    Modifier.fillMaxWidth().glassCard(RoundedCornerShape(16.dp)).padding(16.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
                     Text(review.title, fontSize = 17.sp, lineHeight = 23.sp, color = SafinaInk, fontWeight = FontWeight.SemiBold)
@@ -192,7 +192,7 @@ internal fun FileReviewScreen(
             item { ListHeading("Reported by", review.reporters.size) }
             items(review.reporters) { reporter ->
                 Column(
-                    Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+                    Modifier.fillMaxWidth().glassCard(RoundedCornerShape(16.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
                     verticalArrangement = Arrangement.spacedBy(3.dp)
                 ) {
                     Row {

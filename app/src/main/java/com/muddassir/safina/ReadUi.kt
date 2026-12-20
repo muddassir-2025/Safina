@@ -474,7 +474,7 @@ private fun CategoryCard(
         Modifier
             .fillMaxWidth()
             .height(180.dp)
-            .glass(RoundedCornerShape(28.dp))
+            .glassCard(RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
             .padding(start = 24.dp, end = 12.dp, top = 18.dp, bottom = 18.dp),
         verticalAlignment = Alignment.CenterVertically

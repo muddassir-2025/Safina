@@ -78,9 +78,9 @@ internal val LightPalette = SafinaPalette(
     field = Color(0xFFF1EEE6),
     border = Color(0x14000000),
     onInk = Color(0xFFFAF9F5),
-    backdropTop = Color(0xFFFAF9F5),
-    backdropMid = Color(0xFFFAF9F5),
-    backdropBottom = Color(0xFFFAF9F5)
+    backdropTop = Color(0xFFFDFCFA),
+    backdropMid = Color(0xFFF8F6F1),
+    backdropBottom = Color(0xFFF4F2EC)
 )
 
 // Calm dark-first palette: #0d0d0d background, #1a1a1a surfaces, #262626 controls.
@@ -94,8 +94,8 @@ internal val DarkPalette = SafinaPalette(
     field = Color(0xFF262626),
     border = Color(0x14FFFFFF),
     onInk = Color(0xFF121212),
-    backdropTop = Color(0xFF0D0D0D),
-    backdropMid = Color(0xFF0D0D0D),
+    backdropTop = Color(0xFF1B1B1C),
+    backdropMid = Color(0xFF101010),
     backdropBottom = Color(0xFF0D0D0D)
 )
 

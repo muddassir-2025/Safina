@@ -308,6 +308,11 @@ class QuranStore(context: Context) {
     fun getReadingPosition(surahNumber: Int): Int? =
         readingPositionOf(getReadingPositions(), surahNumber)
 
+    /** The surah opened last, or null. */
+    var lastSurah: Int?
+        get() = prefs.getInt("last_surah", 0).takeIf { it in 1..114 }
+        set(value) { prefs.edit().putInt("last_surah", value ?: 0).apply() }
+
     /** Remembers the ayah at the top of [surahNumber]. */
     fun setReadingPosition(surahNumber: Int, ayahNumber: Int) {
         val updated = withReadingPosition(getReadingPositions(), surahNumber, ayahNumber)

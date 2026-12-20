@@ -380,7 +380,7 @@ private fun BottomBar(onNew: () -> Unit, onOpenScenes: () -> Unit, modifier: Mod
             Modifier
                 .weight(1f)
                 .height(50.dp)
-                .glass(RoundedCornerShape(18.dp))
+                .glassCard(RoundedCornerShape(18.dp))
                 .combinedClickable(onClick = onOpenScenes, onLongClick = onOpenScenes),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center

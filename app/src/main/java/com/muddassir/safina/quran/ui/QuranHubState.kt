@@ -264,11 +264,14 @@ class QuranHubState(context: Context) {
 
     fun openSurah(surahNumber: Int) {
         openSurahNumber = surahNumber
+        quranRepository.setLastSurah(surahNumber)
     }
 
     fun closeSurah() {
         openSurahNumber = null
     }
+
+    fun lastSurah(): Int? = quranRepository.getLastSurah()
 
     fun readingPosition(surahNumber: Int): Int? =
         quranRepository.getReadingPosition(surahNumber)

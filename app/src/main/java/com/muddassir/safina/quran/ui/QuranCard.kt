@@ -74,6 +74,7 @@ import com.muddassir.safina.R
 import com.muddassir.safina.AppBackdrop
 import com.muddassir.safina.SafinaAccent
 import com.muddassir.safina.glass
+import com.muddassir.safina.glassCard
 import com.muddassir.safina.glassFill
 import com.muddassir.safina.glassRim
 import com.muddassir.safina.SafinaInk
@@ -124,12 +125,7 @@ fun QuranCollapsedCard(
             // Exactly the dhikr card's footprint: the Quran sits in the same
             // stack, so it should read as one more card in that stack.
             .height(172.dp)
-            .shadow(
-                6.dp, RoundedCornerShape(24.dp),
-                ambientColor = QuranInk.copy(alpha = 0.18f),
-                spotColor = QuranInk.copy(alpha = 0.16f)
-            )
-            .glass(RoundedCornerShape(24.dp))
+            .glassCard(RoundedCornerShape(24.dp))
             .clickable(onClick = onExpand)
             .padding(horizontal = 28.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
@@ -259,7 +255,7 @@ fun QuranExpandedOverlay(
                     .navigationBarsPadding()
                     .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)
                     .statusBarsPadding()
-                    .glass(RoundedCornerShape(28.dp))
+                    .glassCard(RoundedCornerShape(28.dp))
             ) {
                 // ── Pinned header ───────────────────────────────────
                 Row(
@@ -503,7 +499,7 @@ private fun ListenControls(verse: QuranVerse) {
     Column(
         Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(20.dp))
+            .glassCard(RoundedCornerShape(20.dp))
             .padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {

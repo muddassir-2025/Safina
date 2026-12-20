@@ -107,7 +107,7 @@ private fun HomeDestination(card: HomeCard, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(180.dp)
-            .glass(RoundedCornerShape(28.dp))
+            .glassCard(RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 18.dp),
         contentAlignment = Alignment.CenterStart

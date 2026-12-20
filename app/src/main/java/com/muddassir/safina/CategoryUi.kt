@@ -29,8 +29,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.MoreVert
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.StarBorder
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -158,15 +156,29 @@ internal fun CategoryScreen(
                         }
                     )
                 } else {
+                    val opened = remember(documents) { documents.map { it.id }.filterTo(mutableSetOf()) { repo.wasOpened(it) } }
                     val ids = remember(visible) { visible.map { it.id } }
                     val listState = rememberLazyListState()
                     val reorder = rememberDragReorder(listState, ids)
+                    val last = documents.firstOrNull { it.id == repo.lastRead(collection.slug) }
                     CardList(listState) {
+                        if (needle.isEmpty() && actions == null && documents.size > 1) item(key = "continue") {
+                            val page = last ?: documents.first()
+                            ContinueCard(
+                                label = if (last != null) "Continue reading" else "Start reading",
+                                title = page.title,
+                                detail = if (opened.isEmpty()) "${documents.size} pages" else "${opened.size} of ${documents.size} pages opened",
+                                progress = opened.size.toFloat() / documents.size,
+                                surpriseLabel = "Show something random from ${collection.title}",
+                                onSurprise = { scope.launch { repo.randomPassage(collection.slug)?.let(onOpenPassage) } }
+                            ) { onOpenDocument(page) }
+                        }
                         items(reorder.arrange(visible) { it.id }, key = { it.id }) { doc ->
                             SubCardRow(
                                 number = documents.indexOf(doc) + 1,
                                 doc = doc,
                                 bookmarked = doc.id in docBookmarks,
+                                opened = doc.id in opened,
                                 onToggleBookmark = { toggle(doc) },
                                 menu = {
                                     val pin = homeMenuEntry(home, pageCard(doc.id))
@@ -360,57 +372,17 @@ internal fun SubCardRow(
     onToggleBookmark: () -> Unit,
     menu: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
+    opened: Boolean = false,
     onClick: () -> Unit
 ) {
-    Row(
-        modifier
-            .fillMaxWidth()
-            .glass(RoundedCornerShape(16.dp))
-            .clickable(onClick = onClick)
-            .padding(start = 12.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Box(
-            Modifier.size(36.dp).clip(RoundedCornerShape(10.dp)).background(SafinaField),
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                number.toString().padStart(2, '0'),
-                fontSize = 12.sp,
-                color = SafinaInk,
-                fontFamily = FontFamily.Monospace,
-                fontWeight = FontWeight.Bold
-            )
-        }
-        Spacer(Modifier.width(12.dp))
-        Column(Modifier.weight(1f)) {
-            Text(
-                doc.title,
-                fontSize = 14.5.sp,
-                color = SafinaInk,
-                fontWeight = FontWeight.Medium,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            val subtitle = listOfNotNull(
-                doc.entryCount.takeIf { it > 0 }?.let { if (it == 1) "1 passage" else "$it passages" },
-                doc.excerpt.ifBlank { null }
-            ).joinToString(" · ")
-            if (subtitle.isNotBlank()) {
-                Spacer(Modifier.height(2.dp))
-                Text(subtitle, fontSize = 11.5.sp, color = SafinaMuted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-        }
-        IconButton(onClick = onToggleBookmark) {
-            Icon(
-                if (bookmarked) Icons.Filled.Star else Icons.Filled.StarBorder,
-                contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark",
-                tint = if (bookmarked) SafinaAccent else SafinaMuted,
-                modifier = Modifier.size(21.dp)
-            )
-        }
-        menu?.invoke()
-    }
+    val subtitle = listOfNotNull(
+        doc.entryCount.takeIf { it > 0 }?.let { if (it == 1) "1 passage" else "$it passages" },
+        doc.excerpt.ifBlank { null }
+    ).joinToString(" · ")
+    ListCard(
+        number, doc.title, subtitle, bookmarked, onToggleBookmark, modifier,
+        opened = opened, menu = menu, onClick = onClick
+    )
 }
 
 @Composable
@@ -446,7 +418,7 @@ internal fun ResultRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(16.dp))
+            .glassCard(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(start = 16.dp, end = if (onRemove != null) 4.dp else 16.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically

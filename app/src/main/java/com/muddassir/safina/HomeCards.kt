@@ -150,7 +150,7 @@ internal fun HomeCardsScreen(tree: ContentTree?, choices: HomeChoices, onOpenRea
                         choices.arrange(keys.toMutableList().apply { add(to, removeAt(from)) })
                     }
                         .fillMaxWidth()
-                        .glass(RoundedCornerShape(16.dp))
+                        .glassCard(RoundedCornerShape(16.dp))
                         .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

@@ -10,6 +10,9 @@ import android.media.ExifInterface
 import android.net.Uri
 import java.io.File
 import java.io.FileOutputStream
+import java.time.Instant
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.UUID
 
 /* ------------------------------------------------------------------ */
@@ -35,6 +38,30 @@ internal data class DiaryEntry(
 
 /** Writing that wasn't saved when the app was left. [entryId] is null for a new entry. */
 internal data class DiaryDraft(val entryId: String?, val title: String, val content: String)
+
+/** Seven days ending today, and the days in a row that led here. */
+internal data class WeekStats(val amounts: List<Int>, val streak: Int)
+
+private fun dayOf(time: Long): LocalDate = Instant.ofEpochMilli(time).atZone(ZoneId.systemDefault()).toLocalDate()
+
+internal fun diaryWeek(entries: List<DiaryEntry>, today: LocalDate): WeekStats {
+    val days = entries.groupingBy { dayOf(it.createdAt).toEpochDay() }.eachCount()
+    val now = today.toEpochDay()
+    return WeekStats((6L downTo 0L).map { days[now - it] ?: 0 }, dayStreak(now) { it in days })
+}
+
+/** Something written on this day in an earlier year, or else a month ago. */
+internal fun diaryMemory(entries: List<DiaryEntry>, today: LocalDate): Pair<String, DiaryEntry>? {
+    entries.forEach { entry ->
+        val day = dayOf(entry.createdAt)
+        if (day.year < today.year && day.month == today.month && day.dayOfMonth == today.dayOfMonth) {
+            val years = today.year - day.year
+            return (if (years == 1) "On this day a year ago" else "On this day $years years ago") to entry
+        }
+    }
+    val monthAgo = today.minusMonths(1)
+    return entries.firstOrNull { dayOf(it.createdAt) == monthAgo }?.let { "A month ago today" to it }
+}
 
 private val PICTURE_LINK_RE = Regex("\\(diary:([\\w-]{36})\\)")
 

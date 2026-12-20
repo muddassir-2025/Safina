@@ -156,6 +156,18 @@ class ZikrStore(private val context: Context) {
         prefs.edit().putInt("count_$zikrId", count).apply()
     }
 
+    /** Adds to what was counted on this day. Starting over or lowering a count takes nothing away. */
+    fun addToToday(amount: Int) {
+        val key = "day_${java.time.LocalDate.now().toEpochDay()}"
+        prefs.edit().putInt(key, prefs.getInt(key, 0) + amount).apply()
+    }
+
+    internal fun week(): WeekStats {
+        val today = java.time.LocalDate.now().toEpochDay()
+        fun on(day: Long) = prefs.getInt("day_$day", 0)
+        return WeekStats((6L downTo 0L).map { on(today - it) }, dayStreak(today) { on(it) > 0 })
+    }
+
     var lastSceneId: String?
         get() = prefs.getString("last_scene", null)
         set(value) {

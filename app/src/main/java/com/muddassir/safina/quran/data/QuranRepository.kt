@@ -327,6 +327,10 @@ class QuranRepository(context: Context) {
 
     // ── Starred surahs ───────────────────────────────────────────────
 
+    fun getLastSurah(): Int? = store.lastSurah
+
+    fun setLastSurah(surahNumber: Int) { store.lastSurah = surahNumber }
+
     /** Set of surah numbers ("2") the user has starred. */
     fun getSurahBookmarks(): Set<String> = store.getSurahBookmarks()
 

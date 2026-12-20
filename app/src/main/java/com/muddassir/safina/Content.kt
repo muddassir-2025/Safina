@@ -537,6 +537,8 @@ internal class ContentRepository(private val context: Context) {
     /** List row the reader had reached in a document. */
     fun readingRow(docId: String): Int = prefs.getInt("reading_row_$docId", 0)
 
+    fun wasOpened(docId: String): Boolean = prefs.contains("reading_row_$docId")
+
     fun saveReading(collectionSlug: String, docId: String, row: Int) {
         prefs.edit()
             .putString("last_read_$collectionSlug", docId)

@@ -36,7 +36,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
 @Composable
-fun DhikrScreen(
+internal fun DhikrScreen(
+    week: () -> WeekStats,
     cards: List<Zikr>,
     counts: Map<String, Int>,
     uploaded: List<HtmlSceneMeta>,
@@ -129,6 +130,18 @@ fun DhikrScreen(
                     }
                 }
             } else {
+                if (!searching) {
+                    // Read again whenever a count changed.
+                    val total = counts.values.sum()
+                    val stats = remember(total) { week() }
+                    WeekCard(
+                        headline = "${stats.amounts.last()} today",
+                        detail = if (stats.streak > 0) streakText(stats.streak) else "Your week fills up as you count",
+                        amounts = stats.amounts,
+                        spoken = "${stats.amounts.last()} counted today, ${stats.amounts.sum()} in the last 7 days",
+                        modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 12.dp)
+                    )
+                }
                 Box(Modifier.weight(1f).fillMaxWidth()) {
                     ReorderableCardList(
                         cards = visible,

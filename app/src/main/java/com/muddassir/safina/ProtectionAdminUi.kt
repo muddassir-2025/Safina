@@ -268,7 +268,7 @@ internal fun ProtectionAdminScreen(onClose: () -> Unit) {
                         Row(
                             Modifier
                                 .fillMaxWidth()
-                                .glass(RoundedCornerShape(16.dp))
+                                .glassCard(RoundedCornerShape(16.dp))
                                 .clickable(enabled = data != null) { limitOpen = true }
                                 .padding(horizontal = 16.dp, vertical = 13.dp),
                             verticalAlignment = Alignment.CenterVertically
@@ -331,7 +331,7 @@ internal fun ProtectionAdminScreen(onClose: () -> Unit) {
 @Composable
 private fun ChannelSearch(value: String, onChange: (String) -> Unit) {
     Row(
-        Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 13.dp),
+        Modifier.fillMaxWidth().glassCard(RoundedCornerShape(16.dp)).padding(horizontal = 14.dp, vertical = 13.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         SearchGlyph(SafinaMuted)
@@ -368,7 +368,7 @@ private fun ChannelCard(channel: ReportedChannel, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(20.dp))
+            .glassCard(RoundedCornerShape(20.dp))
             .clickable(onClick = onClick)
             .padding(16.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -439,7 +439,7 @@ private fun ChannelReports(
                 if (channel.status == ChannelStatus.Blocked) {
                     Spacer(Modifier.height(12.dp))
                     Column(
-                        Modifier.fillMaxWidth().glass(RoundedCornerShape(16.dp)).clickable(onClick = onReason).padding(16.dp)
+                        Modifier.fillMaxWidth().glassCard(RoundedCornerShape(16.dp)).clickable(onClick = onReason).padding(16.dp)
                     ) {
                         Text("Reason", fontSize = 12.sp, color = SafinaMuted)
                         Spacer(Modifier.height(3.dp))
@@ -485,7 +485,7 @@ private fun ReportedVideoRow(video: ReportedVideo, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
-            .glass(RoundedCornerShape(16.dp))
+            .glassCard(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(14.dp),
         verticalAlignment = Alignment.CenterVertically

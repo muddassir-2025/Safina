@@ -321,7 +321,7 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .glass(RoundedCornerShape(28.dp))
+                .glassCard(RoundedCornerShape(28.dp))
         ) { content() }
     }
 }

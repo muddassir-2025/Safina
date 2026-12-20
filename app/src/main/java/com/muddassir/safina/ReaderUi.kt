@@ -599,7 +599,7 @@ internal fun PassageScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = LocalBottomBarSpace.current)
-            .glass(RoundedCornerShape(28.dp))
+            .glassCard(RoundedCornerShape(28.dp))
     ) {
         Row(
             Modifier

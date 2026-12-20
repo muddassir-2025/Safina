@@ -1062,7 +1062,7 @@ private fun StudioTabs(selected: StudioTab, onSelect: (StudioTab) -> Unit) {
         Modifier
             .padding(horizontal = 24.dp)
             .fillMaxWidth()
-            .glass(RoundedCornerShape(16.dp))
+            .glassCard(RoundedCornerShape(16.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -1157,7 +1157,7 @@ private fun NativeDefaultCard(native: NativeDefault, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(158.dp)
-            .glass(RoundedCornerShape(22.dp))
+            .glassCard(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
     ) {
         SceneThumb(
@@ -1259,7 +1259,7 @@ private fun LocalSceneCard(
         Modifier
             .fillMaxWidth()
             .height(158.dp)
-            .glass(RoundedCornerShape(22.dp))
+            .glassCard(RoundedCornerShape(22.dp))
             .combinedClickable(onClick = onPreview, onLongClick = onPreview)
     ) {
         SceneThumb(

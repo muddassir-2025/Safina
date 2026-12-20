@@ -376,7 +376,7 @@ internal fun AdminDraftBar(admin: AdminContentState) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .glass(RoundedCornerShape(16.dp))
+            .glassCard(RoundedCornerShape(16.dp))
             .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
     ) {
         Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {

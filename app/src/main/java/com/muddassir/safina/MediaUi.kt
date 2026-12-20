@@ -869,7 +869,7 @@ private fun ReportedVideosMenu(state: MediaWebState) {
                     Modifier
                         .animateItem()
                         .fillMaxWidth()
-                        .glass(RoundedCornerShape(16.dp))
+                        .glassCard(RoundedCornerShape(16.dp))
                         .padding(start = 16.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

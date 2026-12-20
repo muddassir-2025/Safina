@@ -1,5 +1,6 @@
 package com.muddassir.safina
 
+import java.time.LocalDate
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.PickVisualMediaRequest
@@ -188,6 +189,26 @@ private fun DiaryList(
                     }
                 )
             } else CardList(extraBottom = 76.dp) {
+                if (tab == CategoryTab.LIST && needle.isEmpty()) {
+                    val all = entries.orEmpty()
+                    val today = LocalDate.now()
+                    item(key = "week") {
+                        val week = remember(all, today) { diaryWeek(all, today) }
+                        WeekCard(
+                            headline = if (week.streak > 0) streakText(week.streak) else "Write today",
+                            detail = if (week.amounts.last() > 0) "You wrote today" else "Nothing written yet today",
+                            amounts = week.amounts,
+                            spoken = "Written on ${week.amounts.count { it > 0 }} of the last 7 days",
+                            yesNo = true,
+                            today = today
+                        )
+                    }
+                    diaryMemory(all, today)?.let { (label, entry) ->
+                        item(key = "memory") {
+                            ResultRow(entry.title, shorten(entry.plainText), label) { onOpen(entry) }
+                        }
+                    }
+                }
                 items(visible, key = { it.id }) { entry ->
                     if (tab == CategoryTab.SEARCH) {
                         ResultRow(entry.title, snippetAround(entry.plainText, needle), shortDate(entry.createdAt)) { onOpen(entry) }

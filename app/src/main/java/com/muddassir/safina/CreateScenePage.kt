@@ -316,7 +316,7 @@ private fun SceneRow(
         Modifier
             .fillMaxWidth()
             .height(158.dp)
-            .glass(RoundedCornerShape(22.dp))
+            .glassCard(RoundedCornerShape(22.dp))
             .combinedClickable(onClick = onOpen, onLongClick = onOpen)
     ) {
         SceneThumb(
