@@ -34,7 +34,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Add
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -43,6 +43,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -69,16 +70,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.util.UUID
 
-private class DhikrPreset(val name: String, val arabic: String, val translation: String)
-
-/** Common dhikr that fill in the form with one tap. */
-private val DhikrPresets = listOf(
-    DhikrPreset("SubhanAllah", "سُبْحَانَ اللَّهِ", "SubhanAllah · Glory be to Allah"),
-    DhikrPreset("Alhamdulillah", "الْحَمْدُ لِلَّهِ", "Alhamdulillah · All praise is for Allah"),
-    DhikrPreset("Allahu Akbar", "اللَّهُ أَكْبَرُ", "Allahu Akbar · Allah is the Greatest"),
-    DhikrPreset("La ilaha illallah", "لَا إِلَٰهَ إِلَّا اللَّهُ", "La ilaha illallah · There is no god but Allah"),
-    DhikrPreset("Astaghfirullah", "أَسْتَغْفِرُ اللَّهَ", "Astaghfirullah · I seek Allah's forgiveness")
-)
+/** Left out of the scene choices on this page. */
+private const val PUL_SIRAT_ID = "default_srv_db7667fc-de0d-4ac8-ab5f-4b7b6e8173bd"
 
 private val Danger = Color(0xFFB06A5C)
 
@@ -89,6 +82,9 @@ fun ZikrEditorScreen(
     cards: List<Zikr>,
     uploaded: List<HtmlSceneMeta>,
     thumbVersion: Int,
+    /** False while a scene preview covers this page and takes Back itself. */
+    active: Boolean,
+    onUpload: () -> Unit,
     onDismiss: () -> Unit,
     onSave: (Zikr) -> Unit,
     onDelete: (Zikr) -> Unit
@@ -108,18 +104,29 @@ fun ZikrEditorScreen(
     fun close() {
         if (changed) confirmDiscard = true else onDismiss()
     }
-    BackHandler { close() }
+    BackHandler(enabled = active) { close() }
 
     val choices = remember(uploaded) {
-        uploaded.map { "$HTML_SCENE_PREFIX${it.id}" } + Scenes.all.map { it.id }
+        // A dhikr that already uses the hidden scene keeps showing it.
+        uploaded.filter { it.id != PUL_SIRAT_ID || firstScene == "$HTML_SCENE_PREFIX${it.id}" }.map { "$HTML_SCENE_PREFIX${it.id}" } + Scenes.all.map { it.id }
     }
     // Opens on the scene already in use, so the selected picture is always in view.
-    val sceneRow = rememberLazyListState((choices.indexOf(firstScene)).coerceAtLeast(0))
+    val sceneRow = rememberLazyListState(choices.indexOf(firstScene).coerceAtLeast(0))
+    // A scene uploaded from this page is the one the reader wants.
+    var known by remember { mutableStateOf(choices.toSet()) }
+    LaunchedEffect(choices) {
+        val added = uploaded.filter { !it.isDefault }.map { "$HTML_SCENE_PREFIX${it.id}" }.firstOrNull { it !in known }
+        known = choices.toSet()
+        if (added != null) {
+            sceneId = added
+            sceneRow.animateScrollToItem(choices.indexOf(added))
+        }
+    }
 
+    AppBackdrop {
     Column(
         Modifier
             .fillMaxSize()
-            .background(LocalSafinaPalette.current.backdropBottom)
             // Keeps taps from reaching the screen underneath.
             .pointerInput(Unit) { detectTapGestures { } }
             .statusBarsPadding()
@@ -153,49 +160,6 @@ fun ZikrEditorScreen(
                 .verticalScroll(rememberScrollState())
                 .padding(top = 6.dp, bottom = 24.dp)
         ) {
-            DhikrPreview(
-                arabic = arabic,
-                translation = translation,
-                target = target,
-                sceneId = sceneId,
-                sceneName = sceneTitle(sceneId, uploaded),
-                thumbVersion = thumbVersion
-            )
-
-            if (existing == null) {
-                Spacer(Modifier.height(16.dp))
-                LazyRow(
-                    contentPadding = PaddingValues(horizontal = 20.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(DhikrPresets, key = { it.name }) { preset ->
-                        EditorChip(preset.name, selected = arabic == preset.arabic) {
-                            arabic = preset.arabic
-                            translation = preset.translation
-                        }
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(22.dp))
-            EditorLabel("Scene")
-            LazyRow(
-                state = sceneRow,
-                contentPadding = PaddingValues(horizontal = 20.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                items(choices, key = { it }) { id ->
-                    SceneChoice(
-                        sceneId = id,
-                        title = sceneTitle(id, uploaded),
-                        selected = sceneId == id,
-                        thumbVersion = thumbVersion,
-                        onClick = { sceneId = id }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(22.dp))
             EditorLabel("Arabic")
             EditorField(
                 value = arabic,
@@ -218,15 +182,32 @@ fun ZikrEditorScreen(
                 minHeight = 52.dp
             )
 
-            Spacer(Modifier.height(18.dp))
+            Spacer(Modifier.height(22.dp))
+            EditorLabel("Scene")
+            LazyRow(
+                state = sceneRow,
+                contentPadding = PaddingValues(horizontal = 20.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                items(choices, key = { it }) { id ->
+                    SceneChoice(
+                        sceneId = id,
+                        title = sceneTitle(id, uploaded),
+                        selected = sceneId == id,
+                        thumbVersion = thumbVersion,
+                        onClick = { sceneId = id }
+                    )
+                }
+                item(key = "upload") { UploadSceneTile(onUpload) }
+            }
+
+            Spacer(Modifier.height(22.dp))
             EditorLabel("Target")
             Row(
                 Modifier
                     .padding(horizontal = 20.dp)
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(SafinaSurface)
-                    .border(1.dp, SafinaBorder, RoundedCornerShape(18.dp))
+                    .glass(RoundedCornerShape(18.dp))
                     .padding(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -302,6 +283,7 @@ fun ZikrEditorScreen(
             )
         }
     }
+    }
 
     if (confirmDiscard) {
         AlertDialog(
@@ -329,56 +311,6 @@ fun ZikrEditorScreen(
     }
 }
 
-/** The dhikr as it will look, over the picture of the chosen scene. */
-@Composable
-private fun DhikrPreview(
-    arabic: String,
-    translation: String,
-    target: Int?,
-    sceneId: String,
-    sceneName: String,
-    thumbVersion: Int
-) {
-    Box(
-        Modifier
-            .padding(horizontal = 20.dp)
-            .fillMaxWidth()
-            .height(190.dp)
-            .clip(RoundedCornerShape(24.dp)),
-        contentAlignment = Alignment.Center
-    ) {
-        SceneThumb(sceneId = sceneId, version = thumbVersion, modifier = Modifier.fillMaxSize(), corner = 24.dp)
-        Box(Modifier.fillMaxSize().background(Color(0xFF0E1311).copy(alpha = 0.42f)))
-        Column(
-            Modifier.padding(horizontal = 24.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text(
-                arabic.ifBlank { "Your dhikr" },
-                fontSize = if (arabic.length > 60) 20.sp else 30.sp,
-                lineHeight = if (arabic.length > 60) 32.sp else 46.sp,
-                color = Color.White.copy(alpha = if (arabic.isBlank()) 0.7f else 1f),
-                textAlign = TextAlign.Center,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (translation.isNotBlank()) {
-                Spacer(Modifier.height(4.dp))
-                Text(
-                    translation, fontSize = 13.sp, lineHeight = 18.sp, color = Color.White.copy(alpha = 0.88f),
-                    textAlign = TextAlign.Center, maxLines = 2, overflow = TextOverflow.Ellipsis
-                )
-            }
-        }
-        Text(
-            if (target == null) sceneName else "$sceneName · $target times",
-            fontSize = 12.sp,
-            color = Color.White.copy(alpha = 0.88f),
-            modifier = Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp)
-        )
-    }
-}
-
 @Composable
 private fun EditorLabel(label: String) {
     Text(
@@ -396,8 +328,8 @@ private fun EditorChip(label: String, selected: Boolean, modifier: Modifier = Mo
         modifier
             .height(40.dp)
             .clip(RoundedCornerShape(20.dp))
-            .background(if (selected) SafinaInk else SafinaSurface)
-            .border(1.dp, if (selected) Color.Transparent else SafinaBorder, RoundedCornerShape(20.dp))
+            .then(if (selected) Modifier.background(SafinaInk) else Modifier.background(glassFill()))
+            .border(1.dp, glassRim(), RoundedCornerShape(20.dp))
             .selectable(selected = selected, role = Role.Button, onClick = onClick)
             .padding(horizontal = 14.dp),
         contentAlignment = Alignment.Center
@@ -439,7 +371,7 @@ private fun EditorField(
                     .fillMaxWidth()
                     .heightIn(min = minHeight)
                     .clip(RoundedCornerShape(18.dp))
-                    .background(SafinaSurface)
+                    .background(glassFill())
                     .border(
                         if (focused) 1.5.dp else 1.dp,
                         if (focused) SafinaAccent else SafinaBorder,
@@ -505,14 +437,6 @@ private fun SceneChoice(
                 modifier = Modifier.fillMaxSize(),
                 corner = if (selected) 16.dp else 20.dp
             )
-            if (selected) {
-                Box(
-                    Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp).clip(CircleShape).background(SafinaAccent),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(Icons.Filled.Check, contentDescription = null, tint = Color.White, modifier = Modifier.size(14.dp))
-                }
-            }
         }
         Spacer(Modifier.height(8.dp))
         Text(
@@ -524,5 +448,24 @@ private fun SceneChoice(
             overflow = TextOverflow.Ellipsis,
             textAlign = TextAlign.Center
         )
+    }
+}
+
+/** Last tile of the scene row: adds an HTML scene from the phone. */
+@Composable
+private fun UploadSceneTile(onClick: () -> Unit) {
+    Column(
+        Modifier.width(104.dp).clickable(role = Role.Button, onClick = onClick),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(138.dp)
+                .glass(RoundedCornerShape(20.dp)),
+            contentAlignment = Alignment.Center
+        ) { Icon(Icons.Filled.Add, contentDescription = null, tint = SafinaAccent, modifier = Modifier.size(30.dp)) }
+        Spacer(Modifier.height(8.dp))
+        Text("Upload HTML", fontSize = 12.5.sp, color = SafinaMuted, maxLines = 1)
     }
 }

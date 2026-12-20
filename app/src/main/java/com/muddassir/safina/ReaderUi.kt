@@ -4,7 +4,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -23,22 +22,20 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.FormatListNumbered
-import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.TextFields
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -74,9 +71,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.muddassir.safina.quran.ui.FilledPill
+import com.muddassir.safina.quran.ui.PillButton
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.FlowPreview
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -224,8 +222,8 @@ internal fun <T> SegmentedTabs(
                 Modifier
                     .weight(1f)
                     .clip(RoundedCornerShape(50))
-                    .background(if (active) SafinaAccent.copy(alpha = 0.16f) else SafinaField)
-                    .border(1.dp, if (active) SafinaAccent.copy(alpha = 0.45f) else SafinaBorder, RoundedCornerShape(50))
+                    .then(if (active) Modifier.background(SafinaAccent.copy(alpha = 0.22f)) else Modifier.background(glassFill()))
+                    .border(1.dp, glassRim(), RoundedCornerShape(50))
                     .clickable { onSelect(option) }
                     .padding(vertical = 9.dp),
                 contentAlignment = Alignment.Center
@@ -249,9 +247,7 @@ private fun ReaderPanel(content: @Composable () -> Unit) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 16.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(14.dp))
+            .glass(RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = 8.dp)
     ) { content() }
 }
@@ -260,7 +256,7 @@ private fun ReaderPanel(content: @Composable () -> Unit) {
 /* Reader tools: search, text size, jump, auto-scroll                  */
 /* ------------------------------------------------------------------ */
 
-private enum class ReaderTool { SEARCH, TEXT, JUMP, SCROLL }
+private enum class ReaderTool { SEARCH, TEXT, JUMP }
 
 /** The reader's toolbar, panels and text. The admin preview uses it too, so both look the same. */
 @Composable
@@ -279,8 +275,7 @@ internal fun ReaderBody(
     var matchCursor by remember { mutableIntStateOf(0) }
     var fontSize by remember { mutableFloatStateOf(repo.readerFontSize) }
     var language by remember { mutableStateOf(repo.readerLanguage) }
-    var scrolling by remember { mutableStateOf(false) }
-    var speed by remember { mutableFloatStateOf(repo.readerAutoScrollSpeed) }
+    var speed by remember { mutableStateOf(AutoScrollSpeed.OFF) }
 
     val bilingual = remember(rows) { hasBothLanguages(rows) }
     val shownLanguage = if (bilingual) language else ReadingLanguage.BOTH
@@ -309,13 +304,7 @@ internal fun ReaderBody(
         scope.launch { listState.scrollToItem(matches[matchCursor] + 1) }
     }
 
-    LaunchedEffect(scrolling, speed) {
-        while (scrolling) {
-            listState.scrollBy(speed * 1.4f)
-            if (!listState.canScrollForward) scrolling = false
-            delay(16)
-        }
-    }
+    AutoScrollEffect(listState, speed)
 
     Column(
         Modifier
@@ -351,11 +340,7 @@ internal fun ReaderBody(
             ToolButton(ReaderTool.SEARCH, Icons.Filled.Search, "Search in page")
             ToolButton(ReaderTool.TEXT, Icons.Filled.TextFields, "Text size")
             ToolButton(ReaderTool.JUMP, Icons.Filled.FormatListNumbered, "Jump to")
-            ToolButton(
-                ReaderTool.SCROLL,
-                if (scrolling) Icons.Filled.Pause else Icons.Filled.PlayArrow,
-                "Auto-scroll"
-            )
+            AutoScrollButton(speed, SafinaInk) { speed = it }
         }
 
         when (tool) {
@@ -412,20 +397,6 @@ internal fun ReaderBody(
                         },
                         valueRange = 0f..stops.lastIndex.toFloat()
                     )
-                }
-            }
-            ReaderTool.SCROLL -> ReaderPanel {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    TextButton(onClick = { scrolling = !scrolling }) {
-                        Text(if (scrolling) "Pause" else "Start", fontSize = 12.5.sp, color = SafinaAccent)
-                    }
-                    Slider(
-                        value = speed,
-                        onValueChange = { speed = it; repo.readerAutoScrollSpeed = it },
-                        valueRange = 0.3f..3f,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text("%.1fx".format(speed), fontSize = 11.sp, color = SafinaAccent, modifier = Modifier.width(36.dp))
                 }
             }
             null -> Unit
@@ -613,9 +584,7 @@ internal fun PassageScreen(
             .fillMaxSize()
             .statusBarsPadding()
             .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = LocalBottomBarSpace.current)
-            .clip(RoundedCornerShape(28.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
+            .glass(RoundedCornerShape(28.dp))
     ) {
         Row(
             Modifier
@@ -648,9 +617,7 @@ internal fun PassageScreen(
             Box(
                 Modifier
                     .size(44.dp)
-                    .clip(CircleShape)
-                    .background(SafinaField)
-                    .border(1.dp, SafinaBorder, CircleShape)
+                    .glass(CircleShape)
                     .clickable(onClick = onBack),
                 contentAlignment = Alignment.Center
             ) { Icon(Icons.Filled.Close, contentDescription = "Close", tint = SafinaInk) }
@@ -714,60 +681,46 @@ internal fun PassageScreen(
             Spacer(Modifier.height(18.dp))
         }
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp)) {
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 val previous = passages.getOrNull(position - 1)
                 val next = passages.getOrNull(position + 1)
-                TextButton(enabled = previous != null, onClick = { previous?.let { onOpen(docId, it.key) } }) {
-                    Text("Previous", color = if (previous != null) SafinaAccent else SafinaMuted)
-                }
-                TextButton(enabled = next != null, onClick = { next?.let { onOpen(docId, it.key) } }) {
-                    Text("Next", color = if (next != null) SafinaAccent else SafinaMuted)
-                }
+                PillButton(
+                    label = "Previous",
+                    enabled = previous != null,
+                    leading = Icons.AutoMirrored.Filled.ArrowBack,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    onClick = { previous?.let { onOpen(docId, it.key) } }
+                )
+                PillButton(
+                    label = "Next",
+                    enabled = next != null,
+                    trailing = Icons.AutoMirrored.Filled.ArrowForward,
+                    modifier = Modifier.weight(1f).height(52.dp),
+                    onClick = { next?.let { onOpen(docId, it.key) } }
+                )
             }
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                PillButton("New $collectionTitle", Icons.Filled.Shuffle, active = true, modifier = Modifier.weight(1f)) {
-                    scope.launch {
-                        repo.randomPassage(collectionSlug, docId, passageKey)?.let { onOpen(it.docId, it.key) }
+            Spacer(Modifier.height(12.dp))
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                FilledPill(
+                    label = "New $collectionTitle",
+                    icon = Icons.Filled.Refresh,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        scope.launch {
+                            repo.randomPassage(collectionSlug, docId, passageKey)?.let { onOpen(it.docId, it.key) }
+                        }
                     }
-                }
-                PillButton("Copy", Icons.Filled.ContentCopy, active = false, modifier = Modifier.weight(1f)) {
-                    clipboard.setText(AnnotatedString("$title · ${passage.label}\n\n${passage.plainText}"))
-                    toast(context, "Copied")
-                }
+                )
+                PillButton(
+                    label = "Copy",
+                    icon = Icons.Filled.ContentCopy,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        clipboard.setText(AnnotatedString("$title · ${passage.label}\n\n${passage.plainText}"))
+                        toast(context, "Copied")
+                    }
+                )
             }
         }
-    }
-}
-
-@Composable
-private fun PillButton(
-    label: String,
-    icon: ImageVector,
-    active: Boolean,
-    modifier: Modifier = Modifier,
-    onClick: () -> Unit
-) {
-    val tint = if (active) SafinaAccent else SafinaInk
-    Row(
-        modifier
-            .height(48.dp)
-            .clip(RoundedCornerShape(50))
-            .background(SafinaField)
-            .border(1.dp, if (active) SafinaAccent.copy(alpha = 0.5f) else SafinaBorder, RoundedCornerShape(50))
-            .clickable(onClick = onClick)
-            .padding(horizontal = 14.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.Center
-    ) {
-        Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(18.dp))
-        Spacer(Modifier.width(8.dp))
-        Text(
-            label,
-            fontSize = 13.sp,
-            color = tint,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
     }
 }

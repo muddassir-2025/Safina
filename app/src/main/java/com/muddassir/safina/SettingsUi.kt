@@ -47,7 +47,9 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import com.muddassir.safina.hadith.HadithStore
 import com.muddassir.safina.hadith.HadithWorkScheduler
+import com.muddassir.safina.quran.data.QuranStore
 import com.muddassir.safina.quran.ui.QuranHubState
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsScreen(
@@ -64,7 +66,6 @@ fun SettingsScreen(
     onOpenAdminDashboard: () -> Unit,
     onSignIn: () -> Unit,
     onProfile: () -> Unit,
-    onOpenQuranSettings: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -88,7 +89,7 @@ fun SettingsScreen(
     }
     BackHandler { onDismiss() }
 
-    AppBackdrop(0f) {
+    AppBackdrop {
         Column(
             Modifier
                 .fillMaxSize()
@@ -231,12 +232,24 @@ fun SettingsScreen(
                         }
                     }
                     Divider()
-                    SettingsActionRow(
-                        title = "More Quran settings",
-                        subtitle = "Arabic text size, Islamic date adjustment and more",
-                        action = "Open",
-                        onClick = onOpenQuranSettings
-                    )
+                    Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {
+                        Text("More Quran settings", fontSize = 17.sp, color = SafinaInk, fontWeight = FontWeight.SemiBold)
+                        Spacer(Modifier.height(3.dp))
+                        Row {
+                            Text("Arabic text size", fontSize = 13.sp, color = SafinaMuted, modifier = Modifier.weight(1f))
+                            Text(
+                                "${(quranState.arabicTextScale * 100).roundToInt()}%",
+                                fontSize = 13.sp,
+                                color = SafinaAccent,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
+                        Slider(
+                            value = quranState.arabicTextScale,
+                            onValueChange = { quranState.changeArabicTextScale(it) },
+                            valueRange = QuranStore.ARABIC_TEXT_SCALE_MIN..QuranStore.ARABIC_TEXT_SCALE_MAX
+                        )
+                    }
                 }
 
                 SettingsSection("Account") {
@@ -300,9 +313,7 @@ private fun SettingsSection(title: String, content: @Composable () -> Unit) {
         Column(
             Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(28.dp))
-                .background(SafinaSurface)
-                .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
+                .glass(RoundedCornerShape(28.dp))
         ) { content() }
     }
 }
@@ -386,8 +397,8 @@ private fun SettingsIntervalRow(
                         .weight(1f)
                         .heightIn(min = 46.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (active) SafinaInk else SafinaField)
-                        .border(1.dp, if (active) SafinaInk else SafinaBorder, RoundedCornerShape(14.dp))
+                        .then(if (active) Modifier.background(SafinaInk) else Modifier.background(glassFill()))
+                        .border(1.dp, glassRim(), RoundedCornerShape(14.dp))
                         .clickable { onSelect(hours) },
                     contentAlignment = Alignment.Center
                 ) {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.ArrowForward
+import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Edit
@@ -34,8 +35,6 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Replay
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -72,12 +71,14 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.sp
 import com.muddassir.safina.LocalSafinaPalette
 import com.muddassir.safina.R
+import com.muddassir.safina.AppBackdrop
 import com.muddassir.safina.SafinaAccent
-import com.muddassir.safina.SafinaField
+import com.muddassir.safina.glass
+import com.muddassir.safina.glassFill
+import com.muddassir.safina.glassRim
 import com.muddassir.safina.SafinaInk
 import com.muddassir.safina.SafinaMuted
 import com.muddassir.safina.SafinaOnInk
-import com.muddassir.safina.SafinaSurface
 import com.muddassir.safina.quran.data.IslamicDateFormatter
 import com.muddassir.safina.quran.model.QuranVerse
 import com.muddassir.safina.quran.util.copyVerseToClipboard
@@ -128,9 +129,7 @@ fun QuranCollapsedCard(
                 ambientColor = QuranInk.copy(alpha = 0.18f),
                 spotColor = QuranInk.copy(alpha = 0.16f)
             )
-            .clip(RoundedCornerShape(24.dp))
-            .background(quranPaper(state.themeWarmth))
-            .border(1.dp, QuranInk.copy(alpha = 0.09f), RoundedCornerShape(24.dp))
+            .glass(RoundedCornerShape(24.dp))
             .clickable(onClick = onExpand)
             .padding(horizontal = 28.dp, vertical = 24.dp),
         contentAlignment = Alignment.Center
@@ -238,7 +237,6 @@ fun QuranExpandedOverlay(
     onClose: () -> Unit
 ) {
     var showSearch by rememberSaveable { mutableStateOf(false) }
-    var showSettings by rememberSaveable { mutableStateOf(false) }
     var showDateSheet by rememberSaveable { mutableStateOf(false) }
     var listenVisible by rememberSaveable { mutableStateOf(false) }
 
@@ -254,20 +252,14 @@ fun QuranExpandedOverlay(
     }
 
     QuranTheme(warmth = state.themeWarmth) {
-        Box(
-            Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.30f))
-        ) {
+        AppBackdrop {
             Column(
                 Modifier
                     .fillMaxSize()
                     .navigationBarsPadding()
                     .padding(start = 12.dp, end = 12.dp, top = 10.dp, bottom = 6.dp)
                     .statusBarsPadding()
-                    .clip(RoundedCornerShape(28.dp))
-                    .background(quranPaper(state.themeWarmth))
-                    .border(1.dp, QuranInk.copy(alpha = 0.09f), RoundedCornerShape(28.dp))
+                    .glass(RoundedCornerShape(28.dp))
             ) {
                 // ── Pinned header ───────────────────────────────────
                 Row(
@@ -296,11 +288,15 @@ fun QuranExpandedOverlay(
                         )
                     }
                     HeaderIcon(
-                        description = stringResource(R.string.quran_search),
-                        onClick = { showSearch = true }
+                        description = "All surahs",
+                        onClick = {
+                            state.quranSheetTab = QuranSheetTab.SURAH
+                            state.closeSurah()
+                            showSearch = true
+                        }
                     ) {
                         Icon(
-                            Icons.Filled.Search,
+                            Icons.AutoMirrored.Filled.MenuBook,
                             contentDescription = null,
                             modifier = Modifier.size(22.dp)
                         )
@@ -316,22 +312,10 @@ fun QuranExpandedOverlay(
                             modifier = Modifier.size(22.dp)
                         )
                     }
-                    HeaderIcon(
-                        description = stringResource(R.string.quran_settings_title),
-                        onClick = { showSettings = true }
-                    ) {
-                        Icon(
-                            Icons.Filled.Settings,
-                            contentDescription = null,
-                            modifier = Modifier.size(22.dp)
-                        )
-                    }
                     Box(
                         Modifier
                             .size(44.dp)
-                            .clip(CircleShape)
-                            .background(SafinaField)
-                            .border(1.dp, QuranInk.copy(alpha = 0.16f), CircleShape)
+                            .glass(CircleShape)
                             .clickable(onClick = onClose),
                         contentAlignment = Alignment.Center
                     ) {
@@ -388,9 +372,6 @@ fun QuranExpandedOverlay(
             CompositionLocalProvider(LocalQuranTextScale provides state.arabicTextScale) {
                 QuranSearchScreen(state = state, onDismiss = { showSearch = false })
             }
-        }
-        if (showSettings) {
-            QuranSettingsSheet(state = state, onDismiss = { showSettings = false })
         }
         if (showDateSheet) {
             IslamicDateAdjustmentSheet(
@@ -522,9 +503,7 @@ private fun ListenControls(verse: QuranVerse) {
     Column(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
-            .background(SafinaField)
-            .border(1.dp, QuranInk.copy(alpha = 0.08f), RoundedCornerShape(20.dp))
+            .glass(RoundedCornerShape(20.dp))
             .padding(14.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
@@ -648,8 +627,8 @@ internal fun PillButton(
         modifier
             .height(44.dp)
             .clip(CircleShape)
-            .background(SafinaField)
-            .border(1.dp, QuranInk.copy(alpha = if (enabled) 0.12f else 0.05f), CircleShape)
+            .background(glassFill())
+            .border(1.dp, glassRim(), CircleShape)
             .clickable(enabled = enabled, onClick = onClick)
             .padding(horizontal = 18.dp),
         verticalAlignment = Alignment.CenterVertically,

@@ -1,25 +1,15 @@
 package com.muddassir.safina.quran.ui
 
-import android.Manifest
-import android.content.Context
-import android.content.pm.PackageManager
-import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,7 +17,6 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -47,36 +36,25 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.automirrored.filled.ArrowForward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Campaign
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.FormatSize
-import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Pause
-import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.UnfoldLess
 import androidx.compose.material.icons.filled.UnfoldMore
 import androidx.compose.material.icons.filled.BookmarkBorder
-import androidx.compose.material.icons.outlined.Campaign
-import androidx.compose.material.icons.outlined.Notifications
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -89,7 +67,6 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -102,7 +79,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -115,8 +91,6 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.input.pointer.PointerEventPass
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
@@ -135,7 +109,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import androidx.core.content.ContextCompat
 import com.muddassir.safina.quran.data.QuranJsonParser
 import com.muddassir.safina.quran.data.QuranStore
 import com.muddassir.safina.quran.ui.QuranFontFamily
@@ -150,16 +123,17 @@ import com.muddassir.safina.quran.model.QuranVerse
 import com.muddassir.safina.quran.util.copyVerseToClipboard
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
-import java.time.Instant
-import java.time.LocalDate
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlin.math.roundToInt
+import com.muddassir.safina.AppBackdrop
+import com.muddassir.safina.AutoScrollButton
+import com.muddassir.safina.glassRim
+import com.muddassir.safina.AutoScrollEffect
+import com.muddassir.safina.AutoScrollSpeed
 import com.muddassir.safina.R
 
 
@@ -394,8 +368,7 @@ fun QuranSearchScreen(state: QuranHubState, onDismiss: () -> Unit) {
     // its speed menu is showing. Owned here rather than inside the reader because
     // the ICON lives in this row of chrome — one owner for a control and its
     // state, or the check mark and the page can disagree.
-    var readerSpeed by remember { mutableStateOf(QuranScrollSpeed.OFF) }
-    var readerSpeedMenu by remember { mutableStateOf(false) }
+    var readerSpeed by remember { mutableStateOf(AutoScrollSpeed.OFF) }
     // A signal rather than a hoisted list state: the list belongs to the open
     // surah, and bumping this asks that reader to animate back to its first row.
     var readerScrollToTop by remember { mutableStateOf(0) }
@@ -462,8 +435,7 @@ fun QuranSearchScreen(state: QuranHubState, onDismiss: () -> Unit) {
         readerSearchOpen = false
         // A new surah starts still. Resuming a scroll the reader started in the
         // LAST surah would move text they have not read a word of yet.
-        readerSpeed = QuranScrollSpeed.OFF
-        readerSpeedMenu = false
+        readerSpeed = AutoScrollSpeed.OFF
         readerTextPanel = false
         // And it starts expanded: opening a surah you have not opened before with
         // its name and translation already folded away is being dropped into the
@@ -499,7 +471,7 @@ fun QuranSearchScreen(state: QuranHubState, onDismiss: () -> Unit) {
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
         ) {
-            Box(Modifier.fillMaxSize()) {
+            AppBackdrop {
             // Registered inside the dialog's own window, so Back leaves one
             // layer at a time: verse detail, then an open surah, then the screen.
             BackHandler(enabled = selectedVerse != null || openSurah != null) {
@@ -614,9 +586,6 @@ fun QuranSearchScreen(state: QuranHubState, onDismiss: () -> Unit) {
                                 query = ""
                                 keyboard?.hide()
                             }
-                            // Typing inside a surah is not reading it: the page
-                            // must not keep sliding along under a keyboard.
-                            if (readerSearchOpen) readerSpeed = QuranScrollSpeed.OFF
                         }) {
                             Icon(
                                 if (readerSearchOpen) Icons.Filled.Close else Icons.Filled.Search,
@@ -649,59 +618,7 @@ fun QuranSearchScreen(state: QuranHubState, onDismiss: () -> Unit) {
                         // same row the reader is already looking at, and tinted
                         // while it is running — a page that drifts on its own with
                         // nothing on screen saying why is a page that looks broken.
-                        Box {
-                            IconButton(onClick = { readerSpeedMenu = true }) {
-                                Icon(
-                                    Icons.Filled.Speed,
-                                    contentDescription = stringResource(
-                                        R.string.quran_reader_auto_scroll
-                                    ),
-                                    tint = if (readerSpeed == QuranScrollSpeed.OFF) {
-                                        LocalContentColor.current
-                                    } else {
-                                        MaterialTheme.colorScheme.primary
-                                    }
-                                )
-                            }
-
-                            DropdownMenu(
-                                expanded = readerSpeedMenu,
-                                onDismissRequest = { readerSpeedMenu = false }
-                            ) {
-                                DropdownMenuItem(
-                                    text = {
-                                        Text(
-                                            text = stringResource(R.string.quran_scroll_speed),
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                                        )
-                                    },
-                                    // A heading, not a choice: the paces below are
-                                    // the menu, and Off is one of them rather than
-                                    // a separate switch.
-                                    enabled = false,
-                                    onClick = {}
-                                )
-                                QuranScrollSpeed.entries.forEach { option ->
-                                    DropdownMenuItem(
-                                        text = { Text(stringResource(option.label)) },
-                                        trailingIcon = {
-                                            if (option == readerSpeed) {
-                                                Icon(
-                                                    Icons.Filled.Check,
-                                                    contentDescription = null,
-                                                    tint = MaterialTheme.colorScheme.primary
-                                                )
-                                            }
-                                        },
-                                        onClick = {
-                                            readerSpeedMenu = false
-                                            readerSpeed = option
-                                        }
-                                    )
-                                }
-                            }
-                        }
+                        AutoScrollButton(readerSpeed, LocalContentColor.current) { readerSpeed = it }
                     }
                 }
 
@@ -774,7 +691,6 @@ fun QuranSearchScreen(state: QuranHubState, onDismiss: () -> Unit) {
                         surahNumber = openSurah,
                         query = query,
                         speed = readerSpeed,
-                        onSpeedChange = { readerSpeed = it },
                         headerOpen = readerHeaderOpen,
                         scrollToTop = readerScrollToTop
                     )
@@ -982,26 +898,6 @@ fun QuranSearchScreen(state: QuranHubState, onDismiss: () -> Unit) {
 private enum class QuranReadMode { ARABIC, ENGLISH }
 
 /**
- * How fast the reader scrolls itself, once the reader has asked it to.
- *
- * A rate rather than a "slow / normal / fast" multiplier: what a person judges
- * is how long a line takes to pass, and only a rate says that. The three paces
- * are about a line a second at the bottom end and roughly two at the top, which
- * is already faster than anybody reads — the fast end is for finding a place,
- * not for following the text.
- *
- * [OFF] is a member rather than a separate flag so that stopping and choosing
- * are ONE control: the icon opens a list, the list is where "stop" lives, and
- * there is no second button to explain.
- */
-private enum class QuranScrollSpeed(val dpPerSecond: Float, @param:StringRes val label: Int) {
-    OFF(0f, R.string.quran_scroll_off),
-    SLOW(15f, R.string.quran_scroll_slow),
-    NORMAL(28f, R.string.quran_scroll_normal),
-    FAST(48f, R.string.quran_scroll_fast),
-}
-
-/**
  * Rows the reader's list emits before the first verse.
  *
  * One — the basmala. Named rather than written as a literal in two places because
@@ -1079,9 +975,7 @@ private fun SurahReader(
      * the same row of chrome, and splitting them across two composables is how a
      * check mark ends up disagreeing with what the page is doing.
      */
-    speed: QuranScrollSpeed,
-    /** Called when the reader's own hand, or the end of the surah, stops it. */
-    onSpeedChange: (QuranScrollSpeed) -> Unit,
+    speed: AutoScrollSpeed,
     /** Bumped by the top bar's jump-to-top icon; 0 means no request yet. */
     scrollToTop: Int
 ) {
@@ -1180,57 +1074,7 @@ private fun SurahReader(
         positionLoaded = true
     }
 
-    // ── Hands-free reading (§1) ──
-    //
-    // Per FRAME rather than per tick of a timer, and from the time each frame
-    // actually took: a fixed `delay` drifts against the display, and a scroll
-    // driven by "how many milliseconds I meant to wait" runs at a different speed
-    // on a 120Hz phone than on a 60Hz one. The remainder is carried rather than
-    // dropped, because a slow pace is well under one pixel per frame — truncating
-    // it every time would leave the page perfectly still at exactly the pace a
-    // reader is most likely to want.
-    //
-    // It stops itself at the end of the surah: a menu that still says the text is
-    // moving, over text that has nowhere left to go, is a control that has stopped
-    // telling the truth.
-    var scrollPaused by remember(surahNumber) { mutableStateOf(false) }
-
-    LaunchedEffect(speed, listState, all) {
-        if (speed == QuranScrollSpeed.OFF || all == null) {
-            scrollPaused = false
-            return@LaunchedEffect
-        }
-        val pxPerSecond = with(density) { speed.dpPerSecond.dp.toPx() }
-
-        var previous = withFrameNanos { it }
-        var carry = 0f
-        while (true) {
-            val now = withFrameNanos { it }
-            val seconds = (now - previous) / 1_000_000_000f
-            previous = now
-
-            if (!listState.canScrollForward) {
-                onSpeedChange(QuranScrollSpeed.OFF)
-                break
-            }
-
-            // A finger on the page pauses the drift without cancelling it: the
-            // reader is holding a place, not stopping for good. Frame time is
-            // still consumed above so releasing does not bank the whole hold
-            // into one jump.
-            if (scrollPaused) {
-                carry = 0f
-                continue
-            }
-
-            carry += pxPerSecond * seconds
-            val whole = carry.toInt()
-            if (whole > 0) {
-                carry -= whole
-                listState.scrollBy(whole.toFloat())
-            }
-        }
-    }
+    AutoScrollEffect(listState, if (all == null) AutoScrollSpeed.OFF else speed)
 
     // Jump back to the opening of the surah when the top bar asks.
     LaunchedEffect(scrollToTop) {
@@ -1348,23 +1192,6 @@ private fun SurahReader(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
-                    // Holding the page pauses auto-scroll; releasing it resumes.
-                    // A tap no longer stops the pace for good, which matters when
-                    // the tap was only opening a verse's actions.
-                    //
-                    // Observed on the INITIAL pass, and never consumed: this is a
-                    // witness, not a gesture. Consuming here would swallow the tap
-                    // on every verse in the surah.
-                    .pointerInput(speed) {
-                        if (speed == QuranScrollSpeed.OFF) return@pointerInput
-                        awaitPointerEventScope {
-                            while (true) {
-                                val event = awaitPointerEvent(PointerEventPass.Initial)
-                                val pressed = event.changes.any { it.pressed }
-                                if (scrollPaused != pressed) scrollPaused = pressed
-                            }
-                        }
-                    }
                     // §1: the read position, as a hairline down the right edge.
                     //
                     // Drawn rather than composed: this is the one thing on screen
@@ -2101,7 +1928,8 @@ private fun SurahCard(
         // from here, and the surah's own text is what it needs — nothing to look
         // up first, so the tap is instant and cannot fail.
         onClick = onOpen,
-        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp),
+        modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp)
+            .border(1.dp, glassRim(), CardDefaults.shape),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)
         )
@@ -2582,173 +2410,6 @@ private fun snapToCluster(boundaries: List<Int>, offset: Int, forward: Boolean):
     } else {
         atOrBefore
     }
-}
-
-/**
- * Quran settings (the gear in the expanded card): how often the verse refreshes,
- * the Arabic text size, and whether a new verse is announced.
- */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
-@Composable
-fun QuranSettingsSheet(state: QuranHubState, onDismiss: () -> Unit) {
-    val context = LocalContext.current
-    val presets = VERSE_INTERVAL_OPTIONS
-    val interval = state.refreshIntervalHours
-    val deniedMessage = stringResource(R.string.media_notification_permission_denied)
-
-    var pendingPermissionApply by remember { mutableStateOf<(Boolean) -> Unit>({}) }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission()
-    ) { granted ->
-        pendingPermissionApply(granted)
-        if (!granted) {
-            Toast.makeText(context, deniedMessage, Toast.LENGTH_SHORT).show()
-        }
-    }
-
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 32.dp)
-        ) {
-            Text(
-                text = stringResource(R.string.quran_settings_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(16.dp))
-
-            Text(
-                text = stringResource(R.string.quran_verse_refresh_frequency),
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold
-            )
-            Spacer(Modifier.height(10.dp))
-            FlowRow(
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                presets.forEach { hours ->
-                    FilterChip(
-                        selected = hours == interval,
-                        onClick = {
-                            if (hours != interval) state.changeInterval(context, hours)
-                        },
-                        shape = CircleShape,
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
-                            selectedLabelColor = MaterialTheme.colorScheme.onPrimaryContainer
-                        ),
-                        label = {
-                            Text(
-                                text = stringResource(R.string.quran_verse_hour_short, hours),
-                                fontWeight = if (hours == interval) FontWeight.Bold
-                                else FontWeight.Medium
-                            )
-                        }
-                    )
-                }
-            }
-            Spacer(Modifier.height(10.dp))
-            Text(
-                text = pluralStringResource(
-                    R.plurals.quran_verse_refresh_note_hours,
-                    interval,
-                    interval
-                ),
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            Spacer(Modifier.height(20.dp))
-            ArabicTextControls(state = state)
-
-            Spacer(Modifier.height(12.dp))
-            Surface(
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f),
-                shape = RoundedCornerShape(16.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.padding(horizontal = 16.dp, vertical = 10.dp)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = stringResource(R.string.quran_settings_warmth),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            modifier = Modifier.weight(1f)
-                        )
-                        Text(
-                            text = stringResource(
-                                R.string.quran_text_size_percent,
-                                (state.themeWarmth * 100).roundToInt()
-                            ),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                    SleekSlider(
-                        value = state.themeWarmth,
-                        valueRange = 0f..1f,
-                        step = 0.05f,
-                        onValueChange = { state.changeThemeWarmth(it) }
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(20.dp))
-            HorizontalDivider()
-            Spacer(Modifier.height(12.dp))
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable {
-                        // Permission first: the setting defaults to on, so on a
-                        // fresh Android 13+ install the first tap must ask for
-                        // notifications rather than silently disable them.
-                        if (needsNotificationPermission(context)) {
-                            pendingPermissionApply = { granted ->
-                                state.setQuranNotifications(granted)
-                            }
-                            permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                        } else {
-                            state.setQuranNotifications(!state.quranNotificationsEnabled)
-                        }
-                    }
-                    .padding(vertical = 10.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(
-                        text = stringResource(R.string.quran_notifications),
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = stringResource(R.string.quran_notifications_note),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-                Switch(
-                    checked = state.quranNotificationsEnabled,
-                    onCheckedChange = null
-                )
-            }
-        }
-    }
-}
-
-/** Whether the app still needs the runtime notification permission (Android 13+). */
-private fun needsNotificationPermission(context: Context): Boolean {
-    if (Build.VERSION.SDK_INT < 33) return false
-    return ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
-        PackageManager.PERMISSION_GRANTED
 }
 
 /** The ±1 day Umm al-Qura adjustment, opened by the pencil beside the date. */

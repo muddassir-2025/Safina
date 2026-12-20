@@ -3,7 +3,6 @@ package com.muddassir.safina
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,13 +19,18 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Icon
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,10 +46,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -115,7 +117,6 @@ private sealed interface ReadRoute {
 /** [onReturn] goes back to the tab whose [request] opened a page. */
 @Composable
 internal fun ReadHost(
-    time: Float,
     tree: ContentTree?,
     repo: ContentRepository,
     manageMode: Boolean,
@@ -195,7 +196,7 @@ internal fun ReadHost(
 
     // Keeps each screen's scroll position while a page opened from it is on top.
     val states = rememberSaveableStateHolder()
-    AppBackdrop(time) {
+    AppBackdrop {
         // Stepping through passages stays on one screen, so it keeps what it has loaded.
         states.SaveableStateProvider(if (route is ReadRoute.Passage) "passage" else route.toString()) {
             val current = route
@@ -436,9 +437,7 @@ private fun CategoryCard(title: String, subtitle: String, icon: String, accent: 
         Modifier
             .fillMaxWidth()
             .height(180.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
+            .glass(RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 18.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -490,44 +489,22 @@ internal fun CategoryBadge(icon: String, accent: String, size: Int) {
 
 @Composable
 internal fun SearchInput(query: String, placeholder: String, onQuery: (String) -> Unit) {
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
-            .padding(horizontal = 13.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Icon(Icons.Filled.Search, contentDescription = null, tint = SafinaMuted, modifier = Modifier.size(17.dp))
-        Spacer(Modifier.width(9.dp))
-        Box(Modifier.weight(1f)) {
-            if (query.isEmpty()) {
-                Text(
-                    placeholder, fontSize = 13.sp, color = SafinaMuted.copy(alpha = 0.75f),
-                    maxLines = 1, overflow = TextOverflow.Ellipsis
-                )
+    val keyboard = LocalSoftwareKeyboardController.current
+    // The same field as the Quran search.
+    OutlinedTextField(
+        value = query,
+        onValueChange = onQuery,
+        modifier = Modifier.fillMaxWidth(),
+        placeholder = { Text(placeholder, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
+        trailingIcon = {
+            if (query.isNotEmpty()) {
+                IconButton(onClick = { onQuery("") }) { Icon(Icons.Filled.Close, contentDescription = "Clear search") }
             }
-            BasicTextField(
-                value = query,
-                onValueChange = onQuery,
-                singleLine = true,
-                cursorBrush = SolidColor(SafinaAccent),
-                textStyle = TextStyle(fontSize = 13.5.sp, color = SafinaInk),
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-        if (query.isNotEmpty()) {
-            Text(
-                "Clear",
-                fontSize = 11.sp,
-                color = SafinaAccent,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(8.dp))
-                    .clickable { onQuery("") }
-                    .padding(horizontal = 8.dp, vertical = 8.dp)
-            )
-        }
-    }
+        },
+        singleLine = true,
+        shape = RoundedCornerShape(28.dp),
+        keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+        keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() })
+    )
 }

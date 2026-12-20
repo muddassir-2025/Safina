@@ -1,9 +1,5 @@
 package com.muddassir.safina
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
-import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -16,10 +12,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
-import androidx.compose.foundation.gestures.awaitEachGesture
-import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.waitForUpOrCancellation
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -67,7 +60,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -863,7 +855,7 @@ fun SceneStudioScreen(
         if (needle.isEmpty()) privateScenes else privateScenes.filter { it.name.contains(needle, true) }
     }
 
-    AppBackdrop(time) {
+    AppBackdrop {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier
@@ -874,9 +866,7 @@ fun SceneStudioScreen(
                 Box(
                     Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
-                        .background(SafinaField)
-                        .border(1.dp, SafinaBorder, CircleShape)
+                        .glass(CircleShape)
                         .combinedClickable(onClick = onBack, onLongClick = onBack),
                     contentAlignment = Alignment.Center
                 ) { ChevronLeftGlyph(SafinaInk, 19.dp) }
@@ -914,9 +904,7 @@ fun SceneStudioScreen(
                         .padding(start = 24.dp, end = 24.dp, top = 14.dp)
                         .fillMaxWidth()
                         .height(44.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(SafinaField)
-                        .border(1.dp, SafinaBorder, RoundedCornerShape(15.dp))
+                        .glass(RoundedCornerShape(15.dp))
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1074,9 +1062,7 @@ private fun StudioTabs(selected: StudioTab, onSelect: (StudioTab) -> Unit) {
         Modifier
             .padding(horizontal = 24.dp)
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+            .glass(RoundedCornerShape(16.dp))
             .padding(4.dp),
         horizontalArrangement = Arrangement.spacedBy(4.dp)
     ) {
@@ -1108,9 +1094,7 @@ private fun HeaderIcon(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier
             .size(40.dp)
-            .clip(CircleShape)
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, CircleShape)
+            .glass(CircleShape)
             .combinedClickable(onClick = onClick, onLongClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
@@ -1173,9 +1157,7 @@ private fun NativeDefaultCard(native: NativeDefault, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(158.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(22.dp))
+            .glass(RoundedCornerShape(22.dp))
             .clickable(onClick = onClick)
     ) {
         SceneThumb(
@@ -1277,9 +1259,7 @@ private fun LocalSceneCard(
         Modifier
             .fillMaxWidth()
             .height(158.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(22.dp))
+            .glass(RoundedCornerShape(22.dp))
             .combinedClickable(onClick = onPreview, onLongClick = onPreview)
     ) {
         SceneThumb(

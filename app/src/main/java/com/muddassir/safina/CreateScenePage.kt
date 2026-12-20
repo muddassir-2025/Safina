@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -94,7 +93,7 @@ private fun LegacySceneStudioScreen(
         else scenes.filter { it.name.contains(needle, ignoreCase = true) }
     }
 
-    AppBackdrop(time) {
+    AppBackdrop {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier
@@ -105,9 +104,7 @@ private fun LegacySceneStudioScreen(
                 Box(
                     Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
-                        .background(SafinaField)
-                        .border(1.dp, SafinaBorder, CircleShape)
+                        .glass(CircleShape)
                         .combinedClickable(onClick = onBack, onLongClick = onBack),
                     contentAlignment = Alignment.Center
                 ) { ChevronLeftGlyph(SafinaInk, 19.dp) }
@@ -149,9 +146,7 @@ private fun LegacySceneStudioScreen(
                         .padding(start = 24.dp, end = 24.dp, top = 14.dp)
                         .fillMaxWidth()
                         .height(44.dp)
-                        .clip(RoundedCornerShape(15.dp))
-                        .background(SafinaField)
-                        .border(1.dp, SafinaBorder, RoundedCornerShape(15.dp))
+                        .glass(RoundedCornerShape(15.dp))
                         .padding(horizontal = 14.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -257,9 +252,7 @@ private fun HeaderIcon(onClick: () -> Unit, content: @Composable () -> Unit) {
     Box(
         Modifier
             .size(40.dp)
-            .clip(CircleShape)
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, CircleShape)
+            .glass(CircleShape)
             .combinedClickable(onClick = onClick, onLongClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
@@ -323,9 +316,7 @@ private fun SceneRow(
         Modifier
             .fillMaxWidth()
             .height(158.dp)
-            .clip(RoundedCornerShape(22.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(22.dp))
+            .glass(RoundedCornerShape(22.dp))
             .combinedClickable(onClick = onOpen, onLongClick = onOpen)
     ) {
         SceneThumb(

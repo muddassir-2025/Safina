@@ -42,11 +42,9 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.lerp
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -125,58 +123,20 @@ val SafinaField: Color @Composable get() = LocalSafinaPalette.current.field
 val SafinaBorder: Color @Composable get() = LocalSafinaPalette.current.border
 val SafinaOnInk: Color @Composable get() = LocalSafinaPalette.current.onInk
 
-/** Soft animated gradient with drifting light motes, shared by dashboard and studio. */
+/** The plain page colour behind every screen. */
 @Composable
 fun AppBackdrop(
-    time: Float,
     modifier: Modifier = Modifier,
     content: @Composable BoxScope.() -> Unit
 ) {
-    Box(modifier.fillMaxSize()) {
-        val palette = LocalSafinaPalette.current
-        // The glow tints are picked per theme, otherwise they wash out dark mode.
-        val dark = palette.backdropTop.luminance() < 0.35f
-        Canvas(Modifier.fillMaxSize()) {
-            drawRect(
-                Brush.verticalGradient(
-                    listOf(palette.backdropTop, palette.backdropMid, palette.backdropBottom)
-                )
+    val palette = LocalSafinaPalette.current
+    Box(
+        modifier
+            .fillMaxSize()
+            .background(
+                Brush.verticalGradient(listOf(palette.backdropTop, palette.backdropMid, palette.backdropBottom))
             )
-            if (dark) {
-                // Quiet flat dark canvas with an almost imperceptible tonal lift.
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(Color(0xFF151515), Color.Transparent),
-                        center = Offset(size.width * 0.2f, size.height * 0.05f),
-                        radius = size.width * 0.85f
-                    ),
-                    radius = size.width * 0.85f,
-                    center = Offset(size.width * 0.2f, size.height * 0.05f)
-                )
-            } else {
-                val glowA = Color(0xFFE6D8C6).copy(alpha = 0.28f)
-                val glowB = Color(0xFFD9DFD2).copy(alpha = 0.24f)
-                val drift = sin(time * TWO_PI * 0.25f)
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(glowA, Color.Transparent),
-                        center = Offset(size.width * (0.18f + drift * 0.05f), size.height * 0.16f),
-                        radius = size.width * 0.75f
-                    ),
-                    radius = size.width * 0.75f,
-                    center = Offset(size.width * (0.18f + drift * 0.05f), size.height * 0.16f)
-                )
-                drawCircle(
-                    Brush.radialGradient(
-                        listOf(glowB, Color.Transparent),
-                        center = Offset(size.width * (0.88f - drift * 0.04f), size.height * 0.72f),
-                        radius = size.width * 0.8f
-                    ),
-                    radius = size.width * 0.8f,
-                    center = Offset(size.width * (0.88f - drift * 0.04f), size.height * 0.72f)
-                )
-            }
-        }
+    ) {
         content()
     }
 }

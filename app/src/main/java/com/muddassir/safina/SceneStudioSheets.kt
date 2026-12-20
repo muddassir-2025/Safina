@@ -58,14 +58,11 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 
 /* ------------------------------------------------------------------ */
 /* Shared bits                                                        */
@@ -111,7 +108,7 @@ fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
 /** Full-screen reading surface, used by the "how to create" screen. */
 @Composable
 private fun FullScreenSheet(title: String, onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
-    AppBackdrop(0f) {
+    AppBackdrop {
         Column(Modifier.fillMaxSize()) {
             Row(
                 Modifier
@@ -123,9 +120,7 @@ private fun FullScreenSheet(title: String, onDismiss: () -> Unit, content: @Comp
                 Box(
                     Modifier
                         .size(40.dp)
-                        .clip(CircleShape)
-                        .background(SafinaField)
-                        .border(1.dp, SafinaBorder, CircleShape)
+                        .glass(CircleShape)
                         .clickable(onClick = onDismiss),
                     contentAlignment = Alignment.Center
                 ) { CloseGlyph(SafinaInk, 14.dp) }
@@ -165,9 +160,7 @@ private fun Field(
         Modifier
             .fillMaxWidth()
             .height(if (singleLine) 46.dp else 110.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(14.dp))
+            .glass(RoundedCornerShape(14.dp))
             .padding(horizontal = 14.dp, vertical = if (singleLine) 13.dp else 10.dp)
     ) {
         if (value.isEmpty()) Text(placeholder, fontSize = 13.sp, color = SafinaMuted.copy(alpha = 0.7f))
@@ -203,9 +196,7 @@ private fun SecondaryButton(label: String, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(46.dp)
-            .clip(RoundedCornerShape(15.dp))
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(15.dp))
+            .glass(RoundedCornerShape(15.dp))
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
@@ -706,9 +697,7 @@ fun AdminReportsSheet(onDismiss: () -> Unit) {
                     Modifier
                         .fillMaxWidth()
                         .padding(bottom = 10.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SafinaField)
-                        .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+                        .glass(RoundedCornerShape(16.dp))
                         .padding(14.dp)
                 ) {
                     Text(report.title, fontSize = 13.sp, color = SafinaInk, fontWeight = FontWeight.Medium)
@@ -747,9 +736,7 @@ fun AdminReportsSheet(onDismiss: () -> Unit) {
 private fun SmallAction(label: String, danger: Boolean = false, onClick: () -> Unit) {
     Box(
         Modifier
-            .clip(RoundedCornerShape(11.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(11.dp))
+            .glass(RoundedCornerShape(11.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 12.dp, vertical = 7.dp)
     ) {
@@ -896,9 +883,7 @@ private fun PublicSceneCard(
         Modifier
             .fillMaxWidth()
             .height(150.dp)
-            .clip(RoundedCornerShape(20.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(20.dp))
+            .glass(RoundedCornerShape(20.dp))
             .combinedClickable(onClick = onPreview, onLongClick = onPreview)
     ) {
         SceneThumb(
@@ -1273,9 +1258,7 @@ private fun CompactSceneCard(
         Modifier
             .width(112.dp)
             .height(150.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+            .glass(RoundedCornerShape(16.dp))
             .combinedClickable(onClick = onPreview, onLongClick = onPreview)
     ) {
         SceneThumb(
@@ -1344,9 +1327,7 @@ private fun GlyphButton(size: Dp = 32.dp, onClick: () -> Unit, content: @Composa
     Box(
         Modifier
             .size(size)
-            .clip(CircleShape)
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, CircleShape)
+            .glass(CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) { content() }
@@ -1424,9 +1405,7 @@ fun SignInSheet(onDismiss: () -> Unit) {
             Modifier
                 .fillMaxWidth()
                 .height(48.dp)
-                .clip(RoundedCornerShape(15.dp))
-                .background(SafinaField)
-                .border(1.dp, SafinaBorder, RoundedCornerShape(15.dp))
+                .glass(RoundedCornerShape(15.dp))
                 .clickable(enabled = !busy) {
                     busy = true
                     CloudSession.signIn(context)

@@ -159,6 +159,8 @@ private val CLEANUP_JS = """
     'a[href^="/results"], ytm-mobile-topbar-renderer a[href="/"],',
     'ytm-mobile-topbar-renderer button[aria-label*="Search" i] { display: none !important; }',
     'ytm-watch ytm-single-column-watch-next-results-renderer { min-height: 55vh !important; }',
+    '/* The page runs under the floating bar; this keeps its last row reachable */',
+    'body { padding-bottom: 130px !important; }',
     'ytm-watch #player-container, ytm-watch ytm-player { background: #000 !important; }'
   ].join('\n');
   (document.head || document.documentElement).appendChild(style);
@@ -542,8 +544,6 @@ fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
             .fillMaxSize()
             .background(LocalSafinaPalette.current.backdropBottom)
             .statusBarsPadding()
-            // A web page can't pad its own list, so it ends above the floating bar.
-            .padding(bottom = LocalBottomBarSpace.current)
     ) {
         if (webViewReady) {
             key(webState.generation) {

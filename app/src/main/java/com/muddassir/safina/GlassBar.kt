@@ -44,10 +44,12 @@ import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.BlurEffect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.TileMode
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.layout.positionInRoot
@@ -111,7 +113,8 @@ internal fun SafinaBottomBar(
     onSelect: (AppTab) -> Unit
 ) {
     val palette = LocalSafinaPalette.current
-    val fill = palette.surface.copy(alpha = if (backdrop != null) 0.5f else 0.94f)
+    // Clear glass: just enough of the surface colour to keep the icons readable.
+    val fill = palette.surface.copy(alpha = if (backdrop == null) 0.72f else if (palette.surface.luminance() < 0.5f) 0.32f else 0.5f)
     val motion = spring<Dp>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
     val indicatorX by animateDpAsState(ItemWidth * current.ordinal, motion, label = "indicator")
     val blurred = rememberGraphicsLayer()
@@ -125,12 +128,12 @@ internal fun SafinaBottomBar(
     ) {
         Box(
             Modifier
-                .shadow(8.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.3f))
+                .shadow(10.dp, CircleShape, ambientColor = Color.Black.copy(alpha = 0.25f), spotColor = Color.Black.copy(alpha = 0.35f))
                 .clip(CircleShape)
                 .onGloballyPositioned { origin = it.positionInRoot() }
                 .drawBehind {
                     if (backdrop == null) return@drawBehind
-                    val radius = 22.dp.toPx()
+                    val radius = 9.dp.toPx()
                     blurred.renderEffect = BlurEffect(radius, radius, TileMode.Clamp)
                     blurred.record {
                         translate(backdrop.origin.x - origin.x, backdrop.origin.y - origin.y) {
@@ -142,7 +145,7 @@ internal fun SafinaBottomBar(
                     drawLayer(blurred)
                 }
                 .background(fill)
-                .border(1.dp, palette.ink.copy(alpha = 0.10f), CircleShape)
+                .border(1.dp, glassRim(), CircleShape)
                 .padding(ItemInset)
                 .height(BarHeight - ItemInset * 2)
         ) {
@@ -158,7 +161,7 @@ internal fun SafinaBottomBar(
                 AppTab.entries.forEach { tab ->
                     val selected = tab == current
                     val width by animateDpAsState(if (selected) ActiveItemWidth else ItemWidth, motion, label = "width")
-                    val tint by animateColorAsState(if (selected) palette.ink else palette.muted, label = "tint")
+                    val tint by animateColorAsState(palette.ink.copy(alpha = if (selected) 1f else 0.72f), label = "tint")
                     Row(
                         Modifier
                             .width(width)

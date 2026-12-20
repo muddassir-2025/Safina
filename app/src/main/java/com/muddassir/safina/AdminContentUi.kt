@@ -52,7 +52,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -369,9 +368,7 @@ internal fun AdminDraftBar(admin: AdminContentState) {
         Modifier
             .fillMaxWidth()
             .padding(horizontal = 20.dp, vertical = 4.dp)
-            .clip(RoundedCornerShape(16.dp))
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+            .glass(RoundedCornerShape(16.dp))
             .padding(start = 14.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
     ) {
         Row(Modifier.heightIn(min = 40.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -459,9 +456,7 @@ internal fun AdminActionButton(label: String, onClick: () -> Unit, modifier: Mod
     Box(
         modifier
             .heightIn(min = 42.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(12.dp))
+            .glass(RoundedCornerShape(12.dp))
             .clickable(onClick = onClick)
             .padding(10.dp),
         contentAlignment = Alignment.Center
@@ -570,9 +565,7 @@ private fun FormField(label: String, value: String, onChange: (String) -> Unit) 
             textStyle = TextStyle(fontSize = 14.sp, color = SafinaInk),
             modifier = Modifier
                 .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(SafinaField)
-                .border(1.dp, SafinaBorder, RoundedCornerShape(12.dp))
+                .glass(RoundedCornerShape(12.dp))
                 .padding(horizontal = 12.dp, vertical = 11.dp)
         )
     }

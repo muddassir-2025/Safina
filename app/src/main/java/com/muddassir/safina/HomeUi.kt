@@ -98,9 +98,7 @@ private fun HomeDestination(card: HomeCard, onClick: () -> Unit) {
         Modifier
             .fillMaxWidth()
             .height(180.dp)
-            .clip(RoundedCornerShape(28.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
+            .glass(RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
             .padding(horizontal = 24.dp, vertical = 18.dp),
         contentAlignment = Alignment.CenterStart
@@ -231,7 +229,7 @@ internal fun HomeScreen(
                         .fillMaxWidth()
                         .height(180.dp)
                         .clip(RoundedCornerShape(28.dp))
-                        .border(1.dp, SafinaBorder, RoundedCornerShape(28.dp))
+                        .border(1.dp, glassRim(), RoundedCornerShape(28.dp))
                         .clickable { onOpenZikr(recentZikr) }
                 ) {
                     SceneThumb(

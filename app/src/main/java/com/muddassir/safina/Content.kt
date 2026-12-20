@@ -555,10 +555,6 @@ internal class ContentRepository(private val context: Context) {
             ?: ReadingLanguage.BOTH
         set(value) { prefs.edit().putString("reader_language", value.name).apply() }
 
-    var readerAutoScrollSpeed: Float
-        get() = prefs.getFloat("reader_scroll_speed", 1f)
-        set(value) { prefs.edit().putFloat("reader_scroll_speed", value.coerceIn(0.3f, 3f)).apply() }
-
     /* ---------------- admin workspace ---------------- */
 
     fun saveLocalAdminDraft(baseVersion: Int, revision: Int?, snapshot: DraftSnapshot) {

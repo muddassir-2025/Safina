@@ -3,7 +3,6 @@ package com.muddassir.safina
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -12,10 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -45,7 +41,6 @@ fun DhikrScreen(
     counts: Map<String, Int>,
     uploaded: List<HtmlSceneMeta>,
     thumbVersion: Int,
-    time: Float,
     onOpen: (Zikr) -> Unit,
     onNew: () -> Unit,
     onEdit: (Zikr) -> Unit,
@@ -65,7 +60,7 @@ fun DhikrScreen(
                 sceneTitle(z.sceneId, uploaded).contains(needle, ignoreCase = true)
         }
     }
-    AppBackdrop(time) {
+    AppBackdrop {
         Column(
             Modifier
                 .fillMaxSize()
@@ -100,9 +95,7 @@ fun DhikrScreen(
                     Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 24.dp, vertical = 10.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SafinaField)
-                        .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+                        .glass(RoundedCornerShape(16.dp))
                         .padding(horizontal = 13.dp, vertical = 11.dp)
                 ) {
                     if (query.isEmpty()) {
@@ -117,27 +110,6 @@ fun DhikrScreen(
                         modifier = Modifier.fillMaxWidth()
                     )
                 }
-            }
-            Spacer(Modifier.height(8.dp))
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(
-                    if (query.isBlank()) "YOUR DHIKR" else "RESULTS",
-                    fontSize = 8.5.sp,
-                    color = SafinaMuted.copy(alpha = 0.85f),
-                    letterSpacing = 2.2.sp,
-                    fontWeight = FontWeight.Medium
-                )
-                Spacer(Modifier.weight(1f))
-                Text(
-                    "${if (query.isBlank()) cards.size else visible.size}",
-                    fontSize = 10.sp,
-                    color = SafinaMuted.copy(alpha = 0.7f)
-                )
             }
             Spacer(Modifier.height(8.dp))
             if (cards.isEmpty()) {

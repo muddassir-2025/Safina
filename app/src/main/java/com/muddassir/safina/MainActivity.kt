@@ -1,12 +1,9 @@
 package com.muddassir.safina
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.os.Bundle
-import android.provider.Settings
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.ComponentActivity
@@ -22,8 +19,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.ime
@@ -53,7 +48,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.muddassir.safina.hadith.HadithWorkScheduler
 import com.muddassir.safina.quran.ui.QuranExpandedOverlay
 import com.muddassir.safina.quran.ui.QuranSearchScreen
-import com.muddassir.safina.quran.ui.QuranSettingsSheet
 import com.muddassir.safina.quran.ui.QuranSheetTab
 import com.muddassir.safina.quran.ui.rememberQuranHubState
 import kotlinx.coroutines.Dispatchers
@@ -125,7 +119,6 @@ fun ZikrApp() {
     var settingsOpen by remember { mutableStateOf(false) }
     var quranExpanded by remember { mutableStateOf(false) }
     var quranBrowseOpen by remember { mutableStateOf(false) }
-    var quranSettingsOpen by remember { mutableStateOf(false) }
     var readRequest by remember { mutableStateOf<ReadRequest?>(null) }
     var readReturnTab by remember { mutableStateOf<AppTab?>(null) }
     var devModePref by remember { mutableStateOf(store.developerMode) }
@@ -259,7 +252,8 @@ fun ZikrApp() {
             withFrameNanos { now ->
                 if (previous != 0L) {
                     val dt = (now - previous) / 1_000_000_000f
-                    clockTime = (clockTime + dt / CLOCK_SECONDS) % 1f
+                    // Never wrapped: scenes move at fractional speeds and would jump at the seam.
+                    clockTime += dt / CLOCK_SECONDS
                     elapsedSeconds += dt
                 }
                 previous = now
@@ -315,7 +309,7 @@ fun ZikrApp() {
 
     BackHandler(enabled = editorOpen || pendingBytes != null || previewScene != null) {
         when {
-            editorOpen -> {
+            editorOpen && pendingBytes == null -> {
                 editorOpen = false
                 editorTarget = null
             }
@@ -448,7 +442,7 @@ fun ZikrApp() {
                     CompositionLocalProvider(LocalBottomBarSpace provides if (typing) 0.dp else bottomBarSpace()) {
                     Box(Modifier.fillMaxSize().recordBackdrop(backdrop)) {
                         when (currentTab) {
-                            AppTab.Home -> AppBackdrop(clockTime) {
+                            AppTab.Home -> AppBackdrop {
                                 HomeScreen(
                                     quranState = quranState,
                                     cards = homeCards,
@@ -473,7 +467,6 @@ fun ZikrApp() {
                                 )
                             }
                             AppTab.Read -> ReadHost(
-                                time = clockTime,
                                 tree = tree,
                                 repo = contentRepo,
                                 manageMode = devModePref && AdminSession.active,
@@ -498,7 +491,6 @@ fun ZikrApp() {
                                 counts = counts,
                                 uploaded = uploaded,
                                 thumbVersion = thumbVersion,
-                                time = clockTime,
                                 onOpen = { z ->
                                     lastUsedZikrId = z.id
                                     store.lastUsedZikrId = z.id
@@ -579,6 +571,8 @@ fun ZikrApp() {
                 cards = cards,
                 uploaded = uploaded,
                 thumbVersion = thumbVersion,
+                active = pendingBytes == null,
+                onUpload = { openUpload() },
                 onDismiss = {
                     editorOpen = false
                     editorTarget = null
@@ -621,7 +615,7 @@ fun ZikrApp() {
                             snapshot?.let { store.saveThumbnail(newId, it) }
                             uploaded = store.pickerScenes()
                             thumbVersion++
-                            toast(context, "Scene added · pick it in a dhikr card")
+                            toast(context, if (editorOpen) "Scene added" else "Scene added · pick it in a dhikr card")
                         } else {
                             toast(context, "Couldn't save the scene")
                         }
@@ -760,20 +754,10 @@ fun ZikrApp() {
                     settingsOpen = false
                     profileOpen = true
                 },
-                onOpenQuranSettings = {
-                    settingsOpen = false
-                    quranSettingsOpen = true
-                },
                 onDismiss = { settingsOpen = false }
             )
         }
 
-        if (quranSettingsOpen) {
-            QuranSettingsSheet(
-                state = quranState,
-                onDismiss = { quranSettingsOpen = false }
-            )
-        }
     }
     }
     }

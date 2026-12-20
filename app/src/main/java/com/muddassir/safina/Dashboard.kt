@@ -1,7 +1,6 @@
 package com.muddassir.safina
 
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -10,7 +9,6 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,26 +19,19 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.MenuBook
 import androidx.compose.material3.AlertDialog
@@ -84,7 +75,6 @@ import androidx.compose.ui.zIndex
 import com.muddassir.safina.quran.ui.QuranCollapsedCard
 import com.muddassir.safina.quran.ui.QuranExpandedOverlay
 import com.muddassir.safina.quran.ui.rememberQuranHubState
-import java.util.UUID
 import kotlin.math.roundToInt
 
 private val CardHeight = 172.dp
@@ -122,7 +112,7 @@ fun DashboardScreen(
         }
     }
 
-    AppBackdrop(time) {
+    AppBackdrop {
         val quranState = rememberQuranHubState()
         var quranExpanded by rememberSaveable { mutableStateOf(false) }
 
@@ -303,9 +293,7 @@ private fun DashboardIcon(
     Box(
         Modifier
             .size(36.dp)
-            .clip(CircleShape)
-            .background(SafinaField)
-            .border(1.dp, SafinaBorder, CircleShape)
+            .glass(CircleShape)
             .semantics { contentDescription = label }
             .combinedClickable(onClick = onClick, onLongClick = onClick),
         contentAlignment = Alignment.Center
@@ -374,9 +362,7 @@ private fun EmptyDashboard(onNew: () -> Unit) {
         Box(
             Modifier
                 .size(84.dp)
-                .clip(CircleShape)
-                .background(SafinaField)
-                .border(1.dp, SafinaBorder, CircleShape),
+                .glass(CircleShape),
             contentAlignment = Alignment.Center
         ) {
             SceneSwatch("garden", size = 46.dp, radius = 16.dp)
@@ -400,9 +386,7 @@ private fun BottomBar(onNew: () -> Unit, onOpenScenes: () -> Unit, modifier: Mod
             Modifier
                 .weight(1f)
                 .height(50.dp)
-                .clip(RoundedCornerShape(18.dp))
-                .background(SafinaField)
-                .border(1.dp, SafinaBorder, RoundedCornerShape(18.dp))
+                .glass(RoundedCornerShape(18.dp))
                 .combinedClickable(onClick = onOpenScenes, onLongClick = onOpenScenes),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
@@ -571,9 +555,7 @@ private fun ZikrCard(
                 lift.dp, RoundedCornerShape(24.dp),
                 ambientColor = Color(0xFF121712), spotColor = Color(0xFF121712)
             )
-            .clip(RoundedCornerShape(24.dp))
-            .background(SafinaSurface)
-            .border(1.dp, SafinaBorder, RoundedCornerShape(24.dp))
+            .glass(RoundedCornerShape(24.dp))
             .combinedClickable(onClick = onOpen, onLongClick = {})
     ) {
         SceneThumb(

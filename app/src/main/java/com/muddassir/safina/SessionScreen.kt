@@ -248,7 +248,7 @@ fun SessionScreen(
                         draw(
                             SceneFrame(
                                 progress = if (active) progress else pageRaw,
-                                time = if (active) time else 0f,
+                                time = time,
                                 elapsed = elapsed,
                                 pulse = pulse.value,
                                 ripple = tapStrength,

@@ -2,7 +2,6 @@ package com.muddassir.safina
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -295,9 +294,7 @@ private fun SubCardRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(SafinaSurface.copy(alpha = 0.82f))
-            .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+            .glass(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(start = 12.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
@@ -387,9 +384,7 @@ private fun ResultRow(
     Row(
         Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(16.dp))
-            .background(SafinaSurface.copy(alpha = 0.82f))
-            .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+            .glass(RoundedCornerShape(16.dp))
             .clickable(onClick = onClick)
             .padding(start = 16.dp, end = if (onRemove != null) 4.dp else 16.dp, top = 11.dp, bottom = 11.dp),
         verticalAlignment = Alignment.CenterVertically
