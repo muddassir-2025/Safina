@@ -513,12 +513,19 @@
   }
 
   /* A search is judged by its first results together, and by a few of its Shorts, which are not shown
-     themselves but tell a lot about what the words lead to. Mostly bad: no results. Otherwise the
+     themselves but tell a lot about what the words lead to. Too many bad ones: no results. Otherwise the
      bad ones are left out and the rest is shown. */
   var JUDGED_VIDEOS = 15, JUDGED_SHORTS = 5, JUDGE_MS = 6000;
   // Some searches bring a handful of videos and dozens of Shorts.
   var JUDGED_SHORTS_ALONE = 8;
   var search = { address: null }, lastResults = '', verdicts = new Map();
+  /** The videos decide. Shorts are where explicit searches show first, so bad ones make the rule for
+      videos stricter. Chosen for protection: a search is refused rather than half shown. */
+  function tooManyBad(badVideos, videos, badShorts, shorts) {
+    if (videos >= 8) return badVideos > videos / (shorts >= 3 && badShorts > shorts / 2 ? 6 : 3);
+    // Too few videos to decide alone: Shorts help, and a video counts twice.
+    return badVideos + badShorts >= 3 && 2 * badVideos + badShorts > (2 * videos + shorts) / 3;
+  }
   function judgeSearch(wanted) {
     var query = new URLSearchParams(location.search);
     if (!/^\/results/.test(location.pathname) || !(query.get('search_query') || query.get('query'))) {
@@ -548,7 +555,7 @@
       if (!picture || shorts.length >= limit || shorts.indexOf(picture.key) >= 0) return;
       var card = a.closest('ytm-shorts-lockup-view-model, ytm-reel-item-renderer');
       add(shorts, picture, card.textContent, explicit(card.textContent));
-      picture.distance = innerHeight / 2; // After the results on the first screen.
+      picture.distance = innerHeight * 1.5; // After the first videos.
       wanted.push(picture);
     });
     // A search can start with Shorts only.
@@ -560,17 +567,17 @@
     }
     lastResults = results;
     function count(list, kind) { return list.filter(function (flag) { return flag === kind; }).length; }
-    var top = flags.slice(0, Math.min(10, first.length)), all = flags.length;
-    var most = Math.max(4, Math.floor(all / 2) + 1);
-    if (count(top, 'bad') >= 6 || count(flags, 'bad') >= most) {
+    var videoFlags = flags.slice(0, first.length), shortFlags = flags.slice(first.length);
+    if (tooManyBad(count(videoFlags, 'bad'), first.length, count(shortFlags, 'bad'), shorts.length)) {
       search.refused = true;
       verdicts.set(search.address, 'refuse');
       return true;
     }
     search.shown = search.shown || now;
-    // Enough is known once "mostly bad" is impossible, or all that came in the first moments was checked.
-    var open = count(flags, 'open');
-    var safe = first.length >= JUDGED_VIDEOS && count(flags, 'bad') + open < most && count(top, 'bad') + count(top, 'open') < 6;
+    // Enough is known once refusing is impossible, or all that came in the first moments was checked.
+    var open = count(flags, 'open'), openVideos = count(videoFlags, 'open');
+    var safe = first.length >= JUDGED_VIDEOS && !count(shortFlags, 'open') && !tooManyBad(
+      count(videoFlags, 'bad') + openVideos, first.length, count(shortFlags, 'bad'), shorts.length);
     if (safe || (!open && now - search.shown > 900) || now - search.shown > JUDGE_MS) search.decided = true;
     if (search.decided && !open) verdicts.set(search.address, 'show');
     // Until then a loading screen covers the page, so results don't flicker away one by one.
