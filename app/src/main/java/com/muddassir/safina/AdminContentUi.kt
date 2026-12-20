@@ -2,12 +2,12 @@ package com.muddassir.safina
 
 import android.content.Context
 import android.net.Uri
+import android.os.SystemClock
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
 import androidx.compose.material.icons.filled.AddPhotoAlternate
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.rememberUpdatedState
-import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -664,13 +664,12 @@ internal fun PageEditorScreen(
         onDispose { lifecycle.removeObserver(observer) }
     }
 
-    /** Puts [text] on lines of its own at the cursor. */
-    fun insert(text: String) {
-        val before = field.text.take(field.selection.max).trimEnd('\n')
-        val after = field.text.drop(field.selection.max).trimStart('\n')
-        val start = if (before.isEmpty()) text else "$before\n\n$text"
-        field = TextFieldValue("$start\n\n$after", TextRange(start.length + 2))
+    val history = remember { EditHistory() }
+    fun edit(new: TextFieldValue) {
+        history.record(field, new, SystemClock.uptimeMillis())
+        field = new
     }
+    fun insert(text: String) = edit(insertBlock(field, text))
 
     if (preview) {
         val rows = remember(content) { parseDocument(content) }
@@ -733,15 +732,21 @@ internal fun PageEditorScreen(
             options.fields()
             val style = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = SafinaInk, fontFamily = FontFamily.Monospace)
             Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp, vertical = 8.dp)) {
-                if (content.isEmpty()) Text("Write Markdown here…", style = style.copy(color = SafinaMuted))
+                if (content.isEmpty()) Text("Start writing…", style = style.copy(color = SafinaMuted))
                 BasicTextField(
                     value = field,
-                    onValueChange = { field = it },
+                    onValueChange = { edit(continueList(field, it)) },
                     cursorBrush = SolidColor(SafinaAccent),
                     textStyle = style,
                     modifier = Modifier.fillMaxSize()
                 )
             }
+            FormatBar(
+                field, history.canUndo, history.canRedo,
+                onUndo = { field = history.undo(field) },
+                onRedo = { field = history.redo(field) },
+                onEdit = ::edit
+            )
         }
     }
     if (confirmClose) {

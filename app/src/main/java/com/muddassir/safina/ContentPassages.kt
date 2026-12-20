@@ -73,7 +73,7 @@ internal fun parseDocument(markdown: String): List<DocRow> {
     var inCode = false
     val lines = splitFrontMatter(markdown).second.split('\n').map { raw ->
         val trimmed = raw.trim()
-        if (trimmed.startsWith("```")) inCode = !inCode
+        if (isCodeFence(trimmed)) inCode = !inCode
         val heading = if (inCode || !trimmed.startsWith("#")) null else HEADING_RE.matchEntire(trimmed)
         DocLine(raw, heading?.groupValues?.get(1)?.length ?: 0, heading?.groupValues?.get(2).orEmpty())
     }
@@ -135,7 +135,7 @@ internal fun countPassages(markdown: String): Int {
     var numbered = 0
     splitFrontMatter(markdown).second.lineSequence().forEach { raw ->
         val line = raw.trim()
-        if (line.startsWith("```")) inCode = !inCode
+        if (isCodeFence(line)) inCode = !inCode
         if (inCode || !line.startsWith("##")) return@forEach
         val title = HEADING_RE.matchEntire(line)?.groupValues?.get(2) ?: return@forEach
         if (HADITH_TITLE_RE.matches(title)) hadith++

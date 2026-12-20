@@ -77,7 +77,7 @@ internal fun DiaryScreen(repo: ContentRepository, onClose: () -> Unit) {
     }
 
     val states = rememberSaveableStateHolder()
-    CompositionLocalProvider(LocalPictures provides store::picture) {
+    CompositionLocalProvider(LocalPictures provides store::picture, LocalOpenLinks provides true) {
         val current = route
         states.SaveableStateProvider(if (current is DiaryRoute.Editor) "editor" else current.toString()) {
             val loaded = entries ?: emptyList()

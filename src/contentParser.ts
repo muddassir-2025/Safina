@@ -13,7 +13,8 @@ export function countPassages(markdown: string): number {
   let numbered = 0;
   for (const raw of splitFrontMatter(markdown).body.split("\n")) {
     const line = raw.trim();
-    if (line.startsWith("```")) inCode = !inCode;
+    // "```this```" closes on its own line, so it doesn't start a block.
+    if (/^`{3,}[^`]*$/.test(line)) inCode = !inCode;
     else if (inCode) continue;
     else if (HADITH_HEADING.test(line)) hadith++;
     else if (NUMBERED_HEADING.test(line)) numbered++;

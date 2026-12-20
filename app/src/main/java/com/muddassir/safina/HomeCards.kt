@@ -23,6 +23,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -108,6 +109,17 @@ internal fun HomeCardsScreen(tree: ContentTree?, choices: HomeChoices, onOpenRea
     val keys = entries.map { it.key }
     val listState = rememberLazyListState()
     val reorder = rememberDragReorder(listState, keys)
+    var removing by remember { mutableStateOf<HomeEntry?>(null) }
+    removing?.let { entry ->
+        ConfirmDialog(
+            "Remove “${entry.title}” from Home?",
+            if (entry.key == DHIKR_CARD) "You can add it back on this page." else "It stays in Read, and you can add it back from there.",
+            confirm = "Remove", danger = true, onDismiss = { removing = null }
+        ) {
+            removing = null
+            choices.set(entry.key, false)
+        }
+    }
     Column(Modifier.fillMaxSize()) {
         ScreenHeader("Cards on Home", onClose)
         Text(
@@ -137,7 +149,7 @@ internal fun HomeCardsScreen(tree: ContentTree?, choices: HomeChoices, onOpenRea
                             entry.subtitle, fontSize = 12.sp, color = SafinaMuted, maxLines = 1, overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(onClick = { choices.set(entry.key, false) }) {
+                    IconButton(onClick = { removing = entry }) {
                         Icon(Icons.Filled.Close, contentDescription = "Remove ${entry.title} from Home", tint = SafinaMuted)
                     }
                 }

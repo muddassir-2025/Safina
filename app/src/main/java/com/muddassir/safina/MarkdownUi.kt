@@ -26,6 +26,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CheckBox
+import androidx.compose.material.icons.filled.CheckBoxOutlineBlank
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -33,6 +38,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontFamily
@@ -63,6 +69,20 @@ private val PICTURE_RE = Regex("^!\\[[^\\]]*]\\(diary:([\\w-]{36})\\)$")
 /** Finds the file of a [MdBlock.Picture]. Only the Diary has pictures. */
 internal val LocalPictures = staticCompositionLocalOf<(String) -> File?> { { null } }
 
+/** Links can be tapped in the Diary only: there, the user wrote them. */
+internal val LocalOpenLinks = staticCompositionLocalOf { false }
+
+private val WEB_ADDRESS_RE = Regex("^https?://\\S+$")
+
+/** "```" starts a code block only when the line doesn't also close it, as "```this```" does. */
+internal fun isCodeFence(trimmedLine: String): Boolean = trimmedLine.startsWith("```") && '`' !in trimmedLine.trimStart('`')
+
+private val ONE_LINE_CODE_RE = Regex("^```+([^`]+)```+$")
+
+private val CHECK_RE = Regex("^\\[([ xX])]\\s+")
+
+/** A checklist item is ticked, not ticked, or (null) an ordinary item. */
+private fun checkOf(item: String): Boolean? = CHECK_RE.find(item)?.let { it.groupValues[1] != " " }
 
 private val HEADING_LINE_RE = Regex("^#{1,6}\\s+.*$")
 private val DIVIDER_RE = Regex("^([-*_])(\\s*\\1){2,}$")
@@ -106,7 +126,7 @@ fun parseMarkdown(markdown: String): List<MdBlock> {
     for (raw in lines) {
         val line = raw.trimEnd()
         if (inCode) {
-            if (line.trim().startsWith("```")) {
+            if (isCodeFence(line.trim())) {
                 blocks.add(MdBlock.Code(code.joinToString("\n")))
                 code.clear()
                 inCode = false
@@ -117,9 +137,13 @@ fun parseMarkdown(markdown: String): List<MdBlock> {
         }
         val trimmed = line.trim()
         when {
-            trimmed.startsWith("```") -> {
+            isCodeFence(trimmed) -> {
                 flushAll()
                 inCode = true
+            }
+            trimmed.startsWith("```") && ONE_LINE_CODE_RE.matches(trimmed) -> {
+                flushAll()
+                blocks.add(MdBlock.Code(ONE_LINE_CODE_RE.matchEntire(trimmed)!!.groupValues[1].trim()))
             }
             trimmed.isEmpty() -> flushAll()
             trimmed.startsWith("![") && PICTURE_RE.matches(trimmed) -> {
@@ -165,16 +189,17 @@ fun parseMarkdown(markdown: String): List<MdBlock> {
 
 /** Removes inline Markdown syntax so copied text reads as plain prose. */
 fun stripInlineMarkdown(text: String): String {
-    if (text.none { it in "*_~`[" }) return text
+    if (text.none { it in "*_~`[=" }) return text
     return INLINE_SYNTAX.fold(text) { result, (pattern, replacement) -> result.replace(pattern, replacement) }
 }
 
 private val INLINE_SYNTAX = listOf(
     Regex("!?\\[([^\\]]*)\\]\\(([^)]+)\\)") to "$1",
-    Regex("(\\*\\*|__)(.+?)\\1") to "$2",
+    Regex("(\\*\\*|__)(.+?)\\1(?!\\*)") to "$2",
     Regex("(\\*|_)(.+?)\\1") to "$2",
     Regex("~~(.+?)~~") to "$1",
-    Regex("`([^`]+)`") to "$1"
+    Regex("==(\\S|\\S.*?\\S)==") to "$1",
+    Regex("`+([^`]+)`+") to "$1"
 )
 
 /** Plain text version of markdown, used for clipboard copy and excerpts. */
@@ -182,7 +207,10 @@ fun markdownToPlainText(markdown: String): String = parseMarkdown(markdown).join
     when (block) {
         is MdBlock.Heading -> stripInlineMarkdown(block.text)
         is MdBlock.Paragraph -> stripInlineMarkdown(block.text)
-        is MdBlock.ListBlock -> block.items.joinToString("\n") { "• ${stripInlineMarkdown(it)}" }
+        is MdBlock.ListBlock -> block.items.joinToString("\n") { item ->
+            val check = when (checkOf(item)) { true -> "☑ "; false -> "☐ "; null -> "" }
+            "• $check${stripInlineMarkdown(item.replaceFirst(CHECK_RE, ""))}"
+        }
         is MdBlock.Quote -> stripInlineMarkdown(block.text)
         is MdBlock.Code -> block.text
         MdBlock.Divider -> "———"
@@ -191,7 +219,7 @@ fun markdownToPlainText(markdown: String): String = parseMarkdown(markdown).join
 }
 
 private val INLINE_RE = Regex(
-    "(\\*\\*|__)(.+?)\\1|(\\*|_)(.+?)\\3|~~(.+?)~~|`([^`]+)`|!?\\[([^\\]]*)\\]\\(([^)]+)\\)"
+    "(\\*\\*|__)(.+?)\\1(?!\\*)|(\\*|_)(.+?)\\3|~~(.+?)~~|`+([^`]+)`+|!?\\[([^\\]]*)\\]\\(([^)]+)\\)|==(\\S|\\S.*?\\S)=="
 )
 
 /** Builds styled inline text with optional search-match highlighting. */
@@ -205,6 +233,7 @@ private fun styledInline(
     fontWeight: FontWeight? = null,
     italic: Boolean = false
 ): AnnotatedString {
+    val openLinks = LocalOpenLinks.current
     val highlight = query.trim().lowercase()
     fun appendWithHighlight(
         builder: androidx.compose.ui.text.AnnotatedString.Builder,
@@ -248,56 +277,44 @@ private fun styledInline(
         }
     }
 
-    return buildAnnotatedString {
-        val base = SpanStyle(color = baseColor, fontWeight = fontWeight, fontStyle = if (italic) FontStyle.Italic else null)
+    /** Marks can be inside one another, as in `~~**both**~~`. */
+    fun render(builder: AnnotatedString.Builder, part: String, style: SpanStyle) {
         var cursor = 0
-        for (m in INLINE_RE.findAll(text)) {
-            if (m.range.first > cursor) {
-                appendWithHighlight(this, text.substring(cursor, m.range.first), base)
-            }
-            val style = when {
-                m.groups[2] != null -> SpanStyle(
-                    color = baseColor,
-                    fontWeight = FontWeight.Bold,
-                    fontStyle = if (italic) FontStyle.Italic else null
-                )
-                m.groups[4] != null -> SpanStyle(
-                    color = baseColor,
-                    fontWeight = fontWeight,
-                    fontStyle = FontStyle.Italic
-                )
-                m.groups[5] != null -> SpanStyle(
-                    color = baseColor,
-                    fontWeight = fontWeight,
-                    fontStyle = if (italic) FontStyle.Italic else null,
-                    textDecoration = TextDecoration.LineThrough
-                )
-                m.groups[6] != null -> SpanStyle(
-                    color = baseColor,
-                    fontFamily = FontFamily.Monospace,
-                    background = accent.copy(alpha = 0.12f)
-                )
-                else -> SpanStyle(
-                    color = accent,
-                    fontWeight = FontWeight.Medium,
-                    textDecoration = TextDecoration.Underline
-                )
-            }
-            val isImage = m.groups[7] != null && m.groups[7]!!.value.isBlank()
-            val visible = when {
-                m.groups[2] != null -> m.groups[2]!!.value
-                m.groups[4] != null -> m.groups[4]!!.value
-                m.groups[5] != null -> m.groups[5]!!.value
-                m.groups[6] != null -> m.groups[6]!!.value
-                isImage -> m.groups[8]?.value?.substringAfterLast('/')?.ifBlank { "Image" } ?: "Image"
-                else -> (m.groups[7]?.value ?: "").ifBlank { "Link" }
-            }
-            appendWithHighlight(this, visible, style)
+        for (m in INLINE_RE.findAll(part)) {
+            appendWithHighlight(builder, part.substring(cursor, m.range.first), style)
             cursor = m.range.last + 1
+            val (_, bold, _, slanted, struck, code, label, address, marked) = m.destructured
+            when {
+                bold.isNotEmpty() -> render(builder, bold, style.merge(SpanStyle(fontWeight = FontWeight.Bold)))
+                slanted.isNotEmpty() -> render(builder, slanted, style.merge(SpanStyle(fontStyle = FontStyle.Italic)))
+                struck.isNotEmpty() -> render(builder, struck, style.merge(SpanStyle(textDecoration = TextDecoration.LineThrough)))
+                marked.isNotEmpty() -> render(builder, marked, style.merge(SpanStyle(background = warm.copy(alpha = 0.35f))))
+                code.isNotEmpty() -> appendWithHighlight(
+                    builder, code,
+                    style.merge(SpanStyle(fontFamily = FontFamily.Monospace, background = accent.copy(alpha = 0.12f)))
+                )
+                else -> {
+                    val visible = when {
+                        label.isNotBlank() -> label
+                        m.value.startsWith("!") -> address.substringAfterLast('/').ifBlank { "Image" }
+                        else -> "Link"
+                    }
+                    val start = builder.length
+                    appendWithHighlight(
+                        builder, visible,
+                        style.merge(SpanStyle(color = accent, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline))
+                    )
+                    if (openLinks && WEB_ADDRESS_RE.matches(address)) {
+                        builder.addLink(LinkAnnotation.Url(address), start, builder.length)
+                    }
+                }
+            }
         }
-        if (cursor < text.length) {
-            appendWithHighlight(this, text.substring(cursor), base)
-        }
+        appendWithHighlight(builder, part.substring(cursor), style)
+    }
+
+    return buildAnnotatedString {
+        render(this, text, SpanStyle(color = baseColor, fontWeight = fontWeight, fontStyle = if (italic) FontStyle.Italic else null))
     }
 }
 
@@ -343,8 +360,14 @@ fun MarkdownBlockView(
         )
         is MdBlock.ListBlock -> Column(Modifier.padding(vertical = 4.dp)) {
             block.items.forEachIndexed { index, item ->
+                val done = checkOf(item)
                 Row(Modifier.padding(vertical = 3.dp)) {
-                    Text(
+                    if (done != null) Icon(
+                        if (done) Icons.Filled.CheckBox else Icons.Filled.CheckBoxOutlineBlank,
+                        contentDescription = if (done) "Done" else "Not done",
+                        tint = if (done) accent else SafinaMuted,
+                        modifier = Modifier.padding(top = 3.dp, end = 8.dp).size((fontSize * 1.2f).dp)
+                    ) else Text(
                         if (block.ordered) "${index + 1}." else "•",
                         fontSize = fontSize.sp,
                         color = accent,
@@ -352,7 +375,7 @@ fun MarkdownBlockView(
                         modifier = Modifier.width(24.dp)
                     )
                     Text(
-                        styledInline(item, query, ink, accent, warm),
+                        styledInline(item.replaceFirst(CHECK_RE, ""), query, if (done == true) SafinaMuted else ink, accent, warm),
                         fontSize = fontSize.sp,
                         lineHeight = (fontSize * 1.62f).sp,
                         color = ink,
@@ -442,7 +465,7 @@ private fun PictureView(id: String, fontSize: Float) {
 fun blockPlainText(block: MdBlock): String = when (block) {
     is MdBlock.Heading -> block.text
     is MdBlock.Paragraph -> block.text
-    is MdBlock.ListBlock -> block.items.joinToString(" ")
+    is MdBlock.ListBlock -> block.items.joinToString(" ") { it.replaceFirst(CHECK_RE, "") }
     is MdBlock.Quote -> block.text
     is MdBlock.Code -> block.text
     MdBlock.Divider, is MdBlock.Picture -> ""
