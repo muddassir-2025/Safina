@@ -35,9 +35,10 @@ function Nav() {
           <img src="/icon.png" alt="" width={34} height={34} className="rounded-[10px]" />
           Safina
         </a>
-        <div className="flex gap-5 text-sm text-quiet sm:gap-7">
+        <div className="flex gap-4 text-sm text-quiet sm:gap-7">
           <a href="#read" className="py-2 hover:text-ink">Read</a>
           <a href="#dhikr" className="py-2 hover:text-ink">Dhikr</a>
+          <a href="#media" className="py-2 hover:text-ink">Media</a>
           <a href="/privacy" className="py-2 hover:text-ink">Privacy</a>
         </div>
       </nav>
@@ -136,15 +137,43 @@ function Dhikr() {
   )
 }
 
+function Media() {
+  return (
+    <section id="media" className="mx-auto max-w-6xl px-6 py-20">
+      <div className="grid items-center gap-14 md:grid-cols-2">
+        <div>
+          <h2 className="font-serif text-4xl tracking-tight text-balance sm:text-5xl">Watch YouTube with your guard up.</h2>
+          <p className="mt-5 max-w-md text-lg leading-relaxed text-quiet">
+            Safina checks titles and thumbnails before you see them, and leaves out the ones that don't belong.
+          </p>
+          <dl className="mt-9 space-y-6">
+            {[
+              ['Checked on your phone', 'Thumbnails stay blurred until they pass. They are never sent to us.'],
+              ['Searches too', 'When most results are unsuitable, you see none of them.'],
+              ['You decide what appears', 'Switch Shorts, posts, the home feed or search on and off.'],
+              ['Report what slips through', 'No filter catches everything. A reported video disappears for you at once.'],
+            ].map(([name, text]) => (
+              <div key={name}>
+                <dt className="font-semibold">{name}</dt>
+                <dd className="mt-1 max-w-md text-quiet">{text}</dd>
+              </div>
+            ))}
+          </dl>
+        </div>
+        <Phone shot="media" alt="Media's protection settings, with switches for search, home feed, Shorts, posts and library" className="mx-auto w-full max-w-72" />
+      </div>
+    </section>
+  )
+}
+
 function More() {
   return (
     <section className="mx-auto max-w-6xl px-6 py-20">
       <h2 className="max-w-xl font-serif text-4xl tracking-tight text-balance sm:text-5xl">And the rest of your day.</h2>
-      <div className="mt-12 grid gap-x-12 gap-y-10 sm:grid-cols-2">
+      <div className="mt-12 grid gap-x-12 gap-y-10 md:grid-cols-3">
         {[
           ['Daily Diary', 'Write with formatting and photos. Entries stay in the app on your phone and are never uploaded.'],
           ['Public Repository', 'Publish something useful under a channel name, and read what others have written.'],
-          ['Media', 'Watch with a filter. Titles and thumbnails are checked on your phone, and unsuitable ones are left out.'],
           ['Your own Home', 'Choose which cards you see first, in light or dark.'],
         ].map(([name, text]) => (
           <div key={name} className="border-t border-black/10 pt-5">
@@ -165,6 +194,7 @@ export default function App() {
         <Hero />
         <Reading />
         <Dhikr />
+        <Media />
         <More />
         <section className="mx-auto max-w-3xl px-6 py-24 text-center">
           <blockquote className="font-serif text-3xl leading-snug text-balance sm:text-4xl">
