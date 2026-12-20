@@ -118,7 +118,8 @@ internal fun DocumentList(
     query: String,
     fontSize: Float,
     language: ReadingLanguage,
-    actions: PassageActions?
+    actions: PassageActions?,
+    header: (@Composable () -> Unit)? = null
 ) {
     LazyColumn(
         state = state,
@@ -139,6 +140,7 @@ internal fun DocumentList(
                     Spacer(Modifier.height(6.dp))
                     Text(caption, fontSize = 11.sp, color = SafinaMuted, letterSpacing = 0.6.sp)
                 }
+                header?.invoke()
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(SafinaBorder))
             }
@@ -189,7 +191,7 @@ private fun PassageRow(
 }
 
 @Composable
-private fun ReaderAction(label: String, icon: ImageVector, active: Boolean = false, onClick: () -> Unit) {
+internal fun ReaderAction(label: String, icon: ImageVector, active: Boolean = false, onClick: () -> Unit) {
     val tint = if (active) SafinaAccent else SafinaInk
     TextButton(onClick = onClick) {
         Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
@@ -199,7 +201,7 @@ private fun ReaderAction(label: String, icon: ImageVector, active: Boolean = fal
 }
 
 @Composable
-private fun BookmarkAction(bookmarked: Boolean, onClick: () -> Unit) = ReaderAction(
+internal fun BookmarkAction(bookmarked: Boolean, onClick: () -> Unit) = ReaderAction(
     if (bookmarked) "Bookmarked" else "Bookmark",
     if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
     active = bookmarked,
@@ -267,6 +269,8 @@ internal fun ReaderBody(
     repo: ContentRepository,
     listState: LazyListState,
     actions: PassageActions?,
+    /** Shown under the title. */
+    header: (@Composable () -> Unit)? = null,
     toolbarStart: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
@@ -411,7 +415,7 @@ internal fun ReaderBody(
             ) { language = it; repo.readerLanguage = it }
         }
 
-        DocumentList(listState, title, caption, rows, query, fontSize, shownLanguage, actions)
+        DocumentList(listState, title, caption, rows, query, fontSize, shownLanguage, actions, header)
     }
 }
 

@@ -4,6 +4,14 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import androidx.activity.compose.BackHandler
+import androidx.compose.material.icons.filled.AddPhotoAlternate
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -608,7 +616,25 @@ internal fun MoveTargetDialog(
 /* Page editor                                                         */
 /* ------------------------------------------------------------------ */
 
-/** Markdown editor. Its preview is the reader itself, so it shows exactly what readers get. */
+/** What the editor adds for the Public Repository and the Diary. */
+internal class EditorOptions(
+    val saveLabel: String = "Save to draft",
+    val saving: Boolean = false,
+    val maxBytes: Int = MAX_MARKDOWN_BYTES,
+    val titleLimit: Int = 200,
+    /** Unsaved work outside the title and text. */
+    val otherChanges: Boolean = false,
+    /** Work kept from last time, shown instead of the saved text. */
+    val unsaved: Pair<String, String>? = null,
+    /** Called when the app leaves the screen, with whether there is unsaved work. */
+    val onPause: ((title: String, content: String, changed: Boolean) -> Unit)? = null,
+    /** Asks for pictures and hands over the Markdown to insert. */
+    val onAddPicture: ((insert: (String) -> Unit) -> Unit)? = null,
+    /** Between the title and the text. */
+    val fields: @Composable () -> Unit = {}
+)
+
+/** Title and Markdown with a preview in the reader itself. Saving goes to the draft unless [options] say otherwise. */
 @Composable
 internal fun PageEditorScreen(
     initialTitle: String,
@@ -616,17 +642,35 @@ internal fun PageEditorScreen(
     collectionTitle: String,
     repo: ContentRepository,
     onClose: () -> Unit,
+    options: EditorOptions = EditorOptions(),
     onSave: (title: String, content: String) -> Unit
 ) {
     val context = LocalContext.current
-    var title by remember { mutableStateOf(initialTitle) }
-    var content by remember { mutableStateOf(initialContent) }
+    var title by remember { mutableStateOf(options.unsaved?.first ?: initialTitle) }
+    var field by remember { mutableStateOf(TextFieldValue(options.unsaved?.second ?: initialContent)) }
     var preview by remember { mutableStateOf(false) }
     var confirmClose by remember { mutableStateOf(false) }
-    val changed = title != initialTitle || content != initialContent
+    val content = field.text
+    val changed = title != initialTitle || content != initialContent || options.otherChanges
 
     fun close() { if (changed) confirmClose = true else onClose() }
     BackHandler { if (preview) preview = false else close() }
+
+    val onPause by rememberUpdatedState { options.onPause?.invoke(title, content, changed) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle) {
+        val observer = LifecycleEventObserver { _, event -> if (event == Lifecycle.Event.ON_PAUSE) onPause() }
+        lifecycle.addObserver(observer)
+        onDispose { lifecycle.removeObserver(observer) }
+    }
+
+    /** Puts [text] on lines of its own at the cursor. */
+    fun insert(text: String) {
+        val before = field.text.take(field.selection.max).trimEnd('\n')
+        val after = field.text.drop(field.selection.max).trimStart('\n')
+        val start = if (before.isEmpty()) text else "$before\n\n$text"
+        field = TextFieldValue("$start\n\n$after", TextRange(start.length + 2))
+    }
 
     if (preview) {
         val rows = remember(content) { parseDocument(content) }
@@ -657,29 +701,47 @@ internal fun PageEditorScreen(
                     Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SafinaInk)
                 }
                 Spacer(Modifier.weight(1f))
+                if (options.onAddPicture != null) {
+                    IconButton(onClick = { options.onAddPicture.invoke(::insert) }) {
+                        Icon(Icons.Filled.AddPhotoAlternate, contentDescription = "Add pictures", tint = SafinaInk)
+                    }
+                }
                 TextButton(onClick = { preview = true }, enabled = content.isNotBlank()) {
                     Text("Preview", fontSize = 13.sp, color = if (content.isNotBlank()) SafinaInk else SafinaMuted)
                 }
-                TextButton(onClick = {
+                TextButton(enabled = !options.saving, onClick = {
                     when {
                         title.isBlank() -> toast(context, "Add a title first")
                         content.isBlank() -> toast(context, "This page is empty")
-                        content.encodeToByteArray().size > MAX_MARKDOWN_BYTES -> toast(context, "Pages can be up to 1 MB")
+                        content.encodeToByteArray().size > options.maxBytes ->
+                            toast(context, "Pages can be up to ${options.maxBytes / 1024} KB")
                         else -> onSave(title.trim(), content)
                     }
-                }) { Text("Save to draft", fontSize = 13.sp, color = SafinaAccent, fontWeight = FontWeight.SemiBold) }
+                }) {
+                    Text(
+                        options.saveLabel, fontSize = 13.sp, fontWeight = FontWeight.SemiBold,
+                        color = if (options.saving) SafinaMuted else SafinaAccent
+                    )
+                }
             }
             EditorField(
                 title, "Title", singleLine = true,
                 TextStyle(fontSize = 19.sp, color = SafinaInk, fontWeight = FontWeight.SemiBold),
                 Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 8.dp)
-            ) { title = it.take(200) }
+            ) { title = it.take(options.titleLimit) }
             Box(Modifier.fillMaxWidth().padding(horizontal = 20.dp).height(1.dp).background(SafinaBorder))
-            EditorField(
-                content, "Write Markdown here…", singleLine = false,
-                TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = SafinaInk, fontFamily = FontFamily.Monospace),
-                Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp, vertical = 8.dp)
-            ) { content = it }
+            options.fields()
+            val style = TextStyle(fontSize = 14.sp, lineHeight = 21.sp, color = SafinaInk, fontFamily = FontFamily.Monospace)
+            Box(Modifier.fillMaxWidth().weight(1f).padding(horizontal = 20.dp, vertical = 8.dp)) {
+                if (content.isEmpty()) Text("Write Markdown here…", style = style.copy(color = SafinaMuted))
+                BasicTextField(
+                    value = field,
+                    onValueChange = { field = it },
+                    cursorBrush = SolidColor(SafinaAccent),
+                    textStyle = style,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
     }
     if (confirmClose) {
@@ -691,7 +753,7 @@ internal fun PageEditorScreen(
 }
 
 @Composable
-private fun EditorField(
+internal fun EditorField(
     value: String,
     placeholder: String,
     singleLine: Boolean,

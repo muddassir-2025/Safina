@@ -75,7 +75,7 @@ private fun copyText(context: Context, text: String) {
     clipboard?.setPrimaryClip(ClipData.newPlainText("Safina", text))
 }
 
-private fun shortDate(epoch: Long): String =
+internal fun shortDate(epoch: Long): String =
     if (epoch <= 0) "" else java.text.SimpleDateFormat("d MMM yyyy", java.util.Locale.getDefault())
         .format(java.util.Date(epoch))
 
@@ -646,14 +646,19 @@ private fun SmallAction(label: String, danger: Boolean = false, onClick: () -> U
 /* ------------------------------------------------------------------ */
 
 @Composable
-fun ReportDialog(sceneTitle: String, onDismiss: () -> Unit, onReport: (String) -> Unit) {
+fun ReportDialog(
+    sceneTitle: String,
+    onDismiss: () -> Unit,
+    heading: String = "Report scene",
+    presets: List<String> = listOf("Inappropriate content", "Broken or blank", "Network requests", "Spam"),
+    onReport: (String) -> Unit
+) {
     var reason by remember { mutableStateOf("") }
-    val presets = listOf("Inappropriate content", "Broken or blank", "Network requests", "Spam")
 
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = SafinaSurface,
-        title = { Text("Report scene", color = SafinaInk) },
+        title = { Text(heading, color = SafinaInk) },
         text = {
             Column {
                 Text("Why are you reporting “$sceneTitle”?", fontSize = 12.sp, color = SafinaMuted)

@@ -153,6 +153,8 @@ internal fun HomeScreen(
     thumbVersion: Int,
     onOpenQuran: () -> Unit,
     onOpenCard: (HomeCard) -> Unit,
+    onOpenRepository: () -> Unit,
+    onOpenDiary: () -> Unit,
     onOpenZikr: (Zikr) -> Unit,
     onOpenDhikr: () -> Unit,
     onOpenSettings: () -> Unit
@@ -219,6 +221,14 @@ internal fun HomeScreen(
                 Spacer(Modifier.height(16.dp))
                 HomeDestination(card) { onOpenCard(card) }
             }
+            Spacer(Modifier.height(16.dp))
+            HomeDestination(
+                HomeCard("Public Repository", "Read what others have written, and publish your own.", icon = "world", accent = "#4F8A8B")
+            ) { onOpenRepository() }
+            Spacer(Modifier.height(16.dp))
+            HomeDestination(
+                HomeCard("Daily Diary", "Write privately. Everything stays on this phone.", icon = "history", accent = "#B5654A")
+            ) { onOpenDiary() }
 
             Spacer(Modifier.height(16.dp))
             if (recentZikr != null) {

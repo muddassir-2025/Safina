@@ -1,6 +1,8 @@
 package com.muddassir.safina
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.ui.unit.Dp
+import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -117,27 +119,7 @@ internal fun CategoryScreen(
     }
 
     Column(Modifier.fillMaxSize()) {
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .statusBarsPadding()
-                .padding(start = 4.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SafinaInk)
-            }
-            Text(
-                collection.title,
-                fontSize = 24.sp,
-                color = SafinaInk,
-                fontFamily = FontFamily.Serif,
-                fontWeight = FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-        }
+        ScreenHeader(collection.title, onBack)
         SegmentedTabs(
             CategoryTab.entries, tab, { it.label },
             Modifier.padding(horizontal = 20.dp, vertical = 6.dp)
@@ -185,7 +167,7 @@ internal fun CategoryScreen(
                                 doc = doc,
                                 bookmarked = doc.id in docBookmarks,
                                 onToggleBookmark = { toggle(doc) },
-                                actions = actions,
+                                menu = actions?.let { { SubCardMenu(doc, it) } },
                                 // A filtered list hides pages, so its positions aren't the real ones.
                                 modifier = draggableCard(
                                     reorder, doc.id, ids, enabled = actions != null && needle.isEmpty()
@@ -266,13 +248,83 @@ internal fun snippetAround(text: String, query: String): String {
     return "…" + shorten(flat.substring(start))
 }
 
+/** Back arrow and title, as at the top of every list. */
 @Composable
-private fun CardList(state: LazyListState = rememberLazyListState(), content: LazyListScope.() -> Unit) {
+internal fun ScreenHeader(title: String, onBack: () -> Unit, trailing: @Composable () -> Unit = {}) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .statusBarsPadding()
+            .padding(start = 4.dp, end = 20.dp, top = 12.dp, bottom = 4.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        IconButton(onClick = onBack) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SafinaInk)
+        }
+        Text(
+            title,
+            fontSize = 24.sp,
+            color = SafinaInk,
+            fontFamily = FontFamily.Serif,
+            fontWeight = FontWeight.Medium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f)
+        )
+        trailing()
+    }
+}
+
+/** The floating button that starts something new. */
+@Composable
+internal fun BoxScope.CreateButton(label: String, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .align(Alignment.BottomEnd)
+            .padding(end = 20.dp, bottom = LocalBottomBarSpace.current + 20.dp)
+            .clip(RoundedCornerShape(50))
+            .background(SafinaInk)
+            .clickable(onClick = onClick)
+            .padding(start = 18.dp, end = 22.dp, top = 15.dp, bottom = 15.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Filled.Edit, contentDescription = null, tint = SafinaOnInk, modifier = Modifier.size(19.dp))
+        Spacer(Modifier.width(9.dp))
+        Text(label, fontSize = 14.5.sp, color = SafinaOnInk, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The three dots on a card; each entry is a label and what it does. */
+@Composable
+internal fun MoreMenu(description: String, entries: List<Pair<String, () -> Unit>>) {
+    var open by remember { mutableStateOf(false) }
+    Box {
+        IconButton(onClick = { open = true }) {
+            Icon(Icons.Filled.MoreVert, contentDescription = description, tint = SafinaInk)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SafinaSurface) {
+            entries.forEach { (label, action) ->
+                DropdownMenuItem(
+                    text = { Text(label, fontSize = 13.5.sp) },
+                    onClick = { open = false; action() }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+internal fun CardList(
+    state: LazyListState = rememberLazyListState(),
+    /** Room for a floating button under the last card. */
+    extraBottom: Dp = 0.dp,
+    content: LazyListScope.() -> Unit
+) {
     LazyColumn(
         Modifier.fillMaxSize(),
         state = state,
         contentPadding = PaddingValues(
-            start = 20.dp, end = 20.dp, top = 4.dp, bottom = LocalBottomBarSpace.current + 16.dp
+            start = 20.dp, end = 20.dp, top = 4.dp, bottom = LocalBottomBarSpace.current + 16.dp + extraBottom
         ),
         verticalArrangement = Arrangement.spacedBy(10.dp),
         content = content
@@ -280,7 +332,7 @@ private fun CardList(state: LazyListState = rememberLazyListState(), content: La
 }
 
 @Composable
-private fun EmptyNote(text: String) {
+internal fun EmptyNote(text: String) {
     Box(
         Modifier.fillMaxSize().padding(start = 36.dp, end = 36.dp, bottom = LocalBottomBarSpace.current),
         contentAlignment = Alignment.Center
@@ -288,7 +340,7 @@ private fun EmptyNote(text: String) {
 }
 
 @Composable
-private fun ListHeading(label: String, count: Int) {
+internal fun ListHeading(label: String, count: Int) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 2.dp, vertical = 2.dp)) {
         Text(label, fontSize = 12.sp, color = SafinaMuted, modifier = Modifier.weight(1f))
         Text("$count", fontSize = 12.sp, color = SafinaMuted)
@@ -296,12 +348,12 @@ private fun ListHeading(label: String, count: Int) {
 }
 
 @Composable
-private fun SubCardRow(
+internal fun SubCardRow(
     number: Int,
     doc: DisplayDoc,
     bookmarked: Boolean,
     onToggleBookmark: () -> Unit,
-    actions: SubCardActions?,
+    menu: (@Composable () -> Unit)?,
     modifier: Modifier = Modifier,
     onClick: () -> Unit
 ) {
@@ -352,30 +404,22 @@ private fun SubCardRow(
                 modifier = Modifier.size(21.dp)
             )
         }
-        if (actions != null) SubCardMenu(doc, actions)
+        menu?.invoke()
     }
 }
 
 @Composable
 private fun SubCardMenu(doc: DisplayDoc, actions: SubCardActions) {
-    var open by remember { mutableStateOf(false) }
     var confirmDelete by remember { mutableStateOf(false) }
-    Box {
-        IconButton(onClick = { open = true }) {
-            Icon(Icons.Filled.MoreVert, contentDescription = "Manage ${doc.title}", tint = SafinaInk)
-        }
-        DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SafinaSurface) {
-            @Composable
-            fun Entry(label: String, action: () -> Unit) = DropdownMenuItem(
-                text = { Text(label, fontSize = 13.5.sp) },
-                onClick = { open = false; action() }
-            )
-            Entry("Edit") { actions.onEdit(doc) }
-            Entry("Replace with file") { actions.onReplace(doc) }
-            Entry("Move to category") { actions.onMoveTo(doc) }
-            Entry("Delete") { confirmDelete = true }
-        }
-    }
+    MoreMenu(
+        "Manage ${doc.title}",
+        listOf(
+            "Edit" to { actions.onEdit(doc) },
+            "Replace with file" to { actions.onReplace(doc) },
+            "Move to category" to { actions.onMoveTo(doc) },
+            "Delete" to { confirmDelete = true }
+        )
+    )
     if (confirmDelete) {
         ConfirmDeleteDialog(
             title = "Delete “${doc.title}”?",
@@ -386,7 +430,7 @@ private fun SubCardMenu(doc: DisplayDoc, actions: SubCardActions) {
 }
 
 @Composable
-private fun ResultRow(
+internal fun ResultRow(
     title: String,
     snippet: String,
     source: String,

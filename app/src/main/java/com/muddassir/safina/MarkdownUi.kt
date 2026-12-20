@@ -1,5 +1,19 @@
 package com.muddassir.safina
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.produceState
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import java.io.File
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
@@ -39,7 +53,15 @@ sealed interface MdBlock {
     data class Quote(val text: String) : MdBlock
     data class Code(val text: String) : MdBlock
     data object Divider : MdBlock
+
+    /** A picture kept on this device, on a line of its own: `![Photo](diary:id)`. */
+    data class Picture(val id: String) : MdBlock
 }
+
+private val PICTURE_RE = Regex("^!\\[[^\\]]*]\\(diary:([\\w-]{36})\\)$")
+
+/** Finds the file of a [MdBlock.Picture]. Only the Diary has pictures. */
+internal val LocalPictures = staticCompositionLocalOf<(String) -> File?> { { null } }
 
 
 private val HEADING_LINE_RE = Regex("^#{1,6}\\s+.*$")
@@ -100,6 +122,10 @@ fun parseMarkdown(markdown: String): List<MdBlock> {
                 inCode = true
             }
             trimmed.isEmpty() -> flushAll()
+            trimmed.startsWith("![") && PICTURE_RE.matches(trimmed) -> {
+                flushAll()
+                blocks.add(MdBlock.Picture(PICTURE_RE.matchEntire(trimmed)!!.groupValues[1]))
+            }
             trimmed.startsWith("#") && HEADING_LINE_RE.matches(trimmed) -> {
                 flushAll()
                 val level = trimmed.takeWhile { it == '#' }.length
@@ -160,6 +186,7 @@ fun markdownToPlainText(markdown: String): String = parseMarkdown(markdown).join
         is MdBlock.Quote -> stripInlineMarkdown(block.text)
         is MdBlock.Code -> block.text
         MdBlock.Divider -> "———"
+        is MdBlock.Picture -> ""
     }
 }
 
@@ -371,6 +398,7 @@ fun MarkdownBlockView(
                 fontFamily = FontFamily.Monospace
             )
         }
+        is MdBlock.Picture -> PictureView(block.id, fontSize)
         MdBlock.Divider -> Box(
             Modifier
                 .fillMaxWidth()
@@ -381,11 +409,41 @@ fun MarkdownBlockView(
     }
 }
 
+@Composable
+private fun PictureView(id: String, fontSize: Float) {
+    val file = LocalPictures.current(id)
+    // Its shape is known before it is decoded, so the page doesn't jump.
+    val ratio = remember(file) {
+        val size = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        file?.let { BitmapFactory.decodeFile(it.path, size) }
+        if (size.outWidth > 0 && size.outHeight > 0) size.outWidth.toFloat() / size.outHeight else null
+    }
+    if (file == null || ratio == null) {
+        Text("Picture not available", fontSize = (fontSize * 0.85f).sp, color = SafinaMuted)
+        return
+    }
+    val image by produceState<ImageBitmap?>(null, file) {
+        value = withContext(Dispatchers.IO) { BitmapFactory.decodeFile(file.path)?.asImageBitmap() }
+    }
+    Box(
+        Modifier
+            .padding(vertical = 8.dp)
+            .fillMaxWidth()
+            .aspectRatio(ratio)
+            .clip(RoundedCornerShape(16.dp))
+            .background(SafinaField)
+    ) {
+        image?.let {
+            Image(it, contentDescription = "Picture", contentScale = ContentScale.Fit, modifier = Modifier.fillMaxSize())
+        }
+    }
+}
+
 fun blockPlainText(block: MdBlock): String = when (block) {
     is MdBlock.Heading -> block.text
     is MdBlock.Paragraph -> block.text
     is MdBlock.ListBlock -> block.items.joinToString(" ")
     is MdBlock.Quote -> block.text
     is MdBlock.Code -> block.text
-    MdBlock.Divider -> ""
+    MdBlock.Divider, is MdBlock.Picture -> ""
 }

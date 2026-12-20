@@ -1,5 +1,7 @@
 package com.muddassir.safina
 
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.navigationBars
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -95,7 +97,7 @@ class MainActivity : ComponentActivity() {
 
 private const val CLOCK_SECONDS = 8f
 
-private enum class AppScreen { Dashboard, Session, Studio }
+private enum class AppScreen { Dashboard, Session, Studio, Repository, Diary }
 
 @Composable
 fun ZikrApp() {
@@ -456,6 +458,8 @@ fun ZikrApp() {
                                         readReturnTab = AppTab.Home
                                         currentTab = AppTab.Read
                                     },
+                                    onOpenRepository = { screen = AppScreen.Repository },
+                                    onOpenDiary = { screen = AppScreen.Diary },
                                     onOpenZikr = { z ->
                                         lastUsedZikrId = z.id
                                         store.lastUsedZikrId = z.id
@@ -550,6 +554,17 @@ fun ZikrApp() {
                     },
                     onHome = { screen = AppScreen.Dashboard }
                 )
+
+                AppScreen.Repository -> FullPage {
+                    RepositoryScreen(
+                        manage = devModePref && AdminSession.active,
+                        repo = contentRepo,
+                        onNeedChannel = { channelSheetOpen = true },
+                        onClose = { screen = AppScreen.Dashboard }
+                    )
+                }
+
+                AppScreen.Diary -> FullPage { DiaryScreen(contentRepo, onClose = { screen = AppScreen.Dashboard }) }
 
                 AppScreen.Studio -> SceneStudioHost(
                     store = store,
@@ -760,6 +775,16 @@ fun ZikrApp() {
 
     }
     }
+    }
+}
+
+/** A page without the floating bar, so nothing half-written is lost by switching tabs. */
+@Composable
+private fun FullPage(content: @Composable () -> Unit) {
+    val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+    CompositionLocalProvider(LocalBottomBarSpace provides if (typing) 0.dp else bottom) {
+        AppBackdrop { content() }
     }
 }
 
