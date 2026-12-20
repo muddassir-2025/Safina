@@ -17,6 +17,8 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -33,8 +35,16 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.VolumeOff
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.Smartphone
+import androidx.compose.material.icons.filled.Vibration
+import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -60,7 +70,9 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -89,8 +101,7 @@ fun SessionScreen(
     startCardId: String?,
     onCount: (String, Int) -> Unit,
     onSnapshot: (Zikr, String) -> Unit,
-    onHome: () -> Unit,
-    onStudio: () -> Unit
+    onHome: () -> Unit
 ) {
     if (cards.isEmpty()) return
     BackHandler { onHome() }
@@ -252,14 +263,24 @@ fun SessionScreen(
             }
         }
 
-        SettingsMenu(
-            actions = settings.copy(onStudio = onStudio, onHome = onHome),
-            modifier = Modifier
-                .align(Alignment.TopEnd)
+        Row(
+            Modifier
+                .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(top = 10.dp, end = 14.dp),
-            darkIcon = true
-        )
+                .padding(top = 10.dp, start = 14.dp, end = 14.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            SceneButton(Icons.AutoMirrored.Filled.ArrowBack, "Back", onClick = onHome)
+            Spacer(Modifier.weight(1f))
+            SceneButton(
+                if (settings.soundEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
+                "Sound", checked = settings.soundEnabled, onClick = settings.onToggleSound
+            )
+            SceneButton(
+                if (settings.vibrationEnabled) Icons.Filled.Vibration else Icons.Filled.Smartphone,
+                "Vibration", checked = settings.vibrationEnabled, onClick = settings.onToggleVibration
+            )
+        }
 
         Column(
             Modifier
@@ -362,6 +383,27 @@ fun SessionScreen(
     }
 }
 
+/** Round control that stays readable over any scene. A toggle when [checked] is given. */
+@Composable
+private fun SceneButton(icon: ImageVector, label: String, checked: Boolean? = null, onClick: () -> Unit) {
+    val press = if (checked == null) Modifier.clickable(role = Role.Button, onClick = onClick)
+    else Modifier.toggleable(checked, role = Role.Switch) { onClick() }
+    Box(
+        Modifier
+            .size(44.dp)
+            .clip(CircleShape)
+            .background(Color(0xFF121712).copy(alpha = 0.45f))
+            .border(1.dp, Color.White.copy(alpha = if (checked == false) 0.16f else 0.38f), CircleShape)
+            .then(press),
+        contentAlignment = Alignment.Center
+    ) {
+        Icon(
+            icon, contentDescription = label, modifier = Modifier.size(21.dp),
+            tint = Color.White.copy(alpha = if (checked == false) 0.5f else 1f)
+        )
+    }
+}
+
 @Composable
 private fun HtmlPage(
     zikr: Zikr,
@@ -375,8 +417,10 @@ private fun HtmlPage(
     onSnapshot: (String) -> Unit
 ) {
     val id = zikr.sceneId.removePrefix(HTML_SCENE_PREFIX)
-    val html by produceState<String?>(initialValue = null, id, version) {
-        value = withContext(Dispatchers.IO) { store.readHtml(id) }
+    val html by key(id, version) {
+        produceState<String?>(initialValue = null) {
+            value = withContext(Dispatchers.IO) { store.readHtml(id) }
+        }
     }
     var failed by remember(id, version) { mutableStateOf(false) }
 

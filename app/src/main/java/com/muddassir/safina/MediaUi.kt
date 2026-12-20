@@ -6,6 +6,7 @@ import android.graphics.Color
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.view.WindowManager
@@ -173,6 +174,13 @@ private val CLEANUP_JS = """
   // Rewrite Shorts taps to normal watch pages so a single Short plays without the vertical feed.
   document.addEventListener('click', function(e) {
     try {
+      // The YouTube logo leads to Subscriptions, since Home is blocked.
+      if (e.target && e.target.closest && e.target.closest('ytm-home-logo, #home-icon, .mobile-topbar-logo')) {
+        e.preventDefault(); e.stopImmediatePropagation();
+        if (location.pathname === '/feed/subscriptions') window.scrollTo(0, 0);
+        else location.href = location.origin + '/feed/subscriptions';
+        return;
+      }
       var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (!a) return;
       var u = new URL(a.href, location.href);
@@ -221,6 +229,15 @@ class MediaWebState(private val context: Context) {
         needsSignIn = isSubscriptions(url) && !signedInToYouTube()
     }
 
+    private var dark = false
+
+    /** A WebView can't change its colour scheme, so a different one replaces it on the same page. */
+    fun setDark(value: Boolean) {
+        if (dark == value) return
+        dark = value
+        if (webView != null) discardView()
+    }
+
     fun signIn() {
         needsSignIn = false
         loading = true
@@ -233,13 +250,25 @@ class MediaWebState(private val context: Context) {
             (existing.parent as? ViewGroup)?.removeView(existing)
             return existing
         }
-        val view = WebView(context)
+        // YouTube follows the colour scheme of the theme its WebView was created with.
+        val view = WebView(
+            ContextThemeWrapper(
+                context,
+                if (dark) android.R.style.Theme_Material_NoActionBar
+                else android.R.style.Theme_Material_Light_NoActionBar
+            )
+        )
+        // Without this Compose wraps the view's height and Chromium then reports a page
+        // height of 0, so YouTube picks its landscape layout and squashes the player.
+        view.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+        )
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(view, true)
         }
-        view.setBackgroundColor(android.graphics.Color.BLACK)
+        view.setBackgroundColor(if (dark) 0xFF0F0F0F.toInt() else Color.WHITE)
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -400,9 +429,9 @@ class MediaWebState(private val context: Context) {
                 if (safe != raw) view.loadUrl(safe)
             }
         }
-        view.loadUrl(SUBSCRIPTIONS_URL)
+        loading = true
+        view.loadUrl(currentUrl)
         webView = view
-        currentUrl = SUBSCRIPTIONS_URL
         return view
     }
 
@@ -484,7 +513,8 @@ class MediaWebState(private val context: Context) {
 }
 
 @Composable
-fun MediaScreen(webState: MediaWebState, onExit: () -> Unit) {
+fun MediaScreen(webState: MediaWebState, dark: Boolean, onExit: () -> Unit) {
+    LaunchedEffect(dark) { webState.setDark(dark) }
     BackHandler(enabled = true) { if (!webState.handleBack()) onExit() }
     var webViewReady by remember { mutableStateOf(false) }
     val lifecycleOwner = LocalLifecycleOwner.current

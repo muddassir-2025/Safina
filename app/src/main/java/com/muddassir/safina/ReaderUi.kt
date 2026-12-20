@@ -120,8 +120,7 @@ internal fun DocumentList(
     query: String,
     fontSize: Float,
     language: ReadingLanguage,
-    actions: PassageActions?,
-    header: @Composable () -> Unit = {}
+    actions: PassageActions?
 ) {
     LazyColumn(
         state = state,
@@ -142,7 +141,6 @@ internal fun DocumentList(
                     Spacer(Modifier.height(6.dp))
                     Text(caption, fontSize = 11.sp, color = SafinaMuted, letterSpacing = 0.6.sp)
                 }
-                header()
                 Spacer(Modifier.height(10.dp))
                 Box(Modifier.fillMaxWidth().height(1.dp).background(SafinaBorder))
             }
@@ -273,8 +271,7 @@ internal fun ReaderBody(
     repo: ContentRepository,
     listState: LazyListState,
     actions: PassageActions?,
-    toolbarStart: @Composable () -> Unit,
-    header: @Composable () -> Unit = {}
+    toolbarStart: @Composable () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     var tool by remember { mutableStateOf<ReaderTool?>(null) }
@@ -443,7 +440,7 @@ internal fun ReaderBody(
             ) { language = it; repo.readerLanguage = it }
         }
 
-        DocumentList(listState, title, caption, rows, query, fontSize, shownLanguage, actions, header)
+        DocumentList(listState, title, caption, rows, query, fontSize, shownLanguage, actions)
     }
 }
 
@@ -549,31 +546,8 @@ internal fun ReaderScreen(
             IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SafinaInk)
             }
-        },
-        header = {
-            if (draftContent == null) {
-                Spacer(Modifier.height(4.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    BookmarkAction(docBookmarked) {
-                        docBookmarked = !docBookmarked
-                        repo.setBookmarked(docId, docBookmarked)
-                        scope.launch { repo.syncBookmarks(token) }
-                        toast(context, if (docBookmarked) "Bookmarked" else "Bookmark removed")
-                    }
-                    ReaderAction("Copy page", Icons.Filled.ContentCopy) {
-                        copy(title + "\n\n" + passagesOrProse(loaded))
-                    }
-                }
-            }
         }
     )
-}
-
-private fun passagesOrProse(rows: List<DocRow>): String = rows.joinToString("\n\n") { row ->
-    when (row) {
-        is DocRow.Prose -> stripInlineMarkdown(blockPlainText(row.block.block))
-        is DocRow.Item -> "${row.passage.label}\n${row.passage.plainText}"
-    }
 }
 
 /* ------------------------------------------------------------------ */

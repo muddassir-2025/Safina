@@ -120,7 +120,6 @@ internal fun ReadHost(
     repo: ContentRepository,
     manageMode: Boolean,
     onOpenQuran: () -> Unit,
-    onOpenAdminDashboard: () -> Unit,
     request: ReadRequest?,
     onRequestHandled: () -> Unit,
     onReturn: () -> Unit,
@@ -218,7 +217,6 @@ internal fun ReadHost(
                     collections = collections,
                     admin = admin.takeIf { manageMode },
                     onOpenQuran = onOpenQuran,
-                    onOpenAdminDashboard = onOpenAdminDashboard,
                     onOpenCategory = { route = ReadRoute.Category(it.slug) }
                 )
 
@@ -319,7 +317,6 @@ private fun LibraryScreen(
     collections: List<DisplayCollection>?,
     admin: AdminContentState?,
     onOpenQuran: () -> Unit,
-    onOpenAdminDashboard: () -> Unit,
     onOpenCategory: (DisplayCollection) -> Unit
 ) {
     var creating by remember { mutableStateOf(false) }
@@ -343,7 +340,6 @@ private fun LibraryScreen(
                 modifier = Modifier.weight(1f)
             )
             if (admin != null) {
-                TextButton(onClick = onOpenAdminDashboard) { Text("Dashboard", fontSize = 13.sp, color = SafinaInk) }
                 TextButton(onClick = { creating = true }, enabled = canEdit) {
                     Icon(
                         Icons.Filled.Add, contentDescription = null,

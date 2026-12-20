@@ -182,7 +182,10 @@ fun ZikrApp() {
 
     // Seed the bundled default scenes once, on first launch.
     LaunchedEffect(Unit) {
-        withContext(Dispatchers.IO) { store.ensureBundledDefaults() }
+        withContext(Dispatchers.IO) {
+            store.dropOldThumbnails()
+            store.ensureBundledDefaults()
+        }
         uploaded = store.pickerScenes()
         htmlVersion++
         // Keep the default scene tab current for everyone, not only when the
@@ -479,7 +482,6 @@ fun ZikrApp() {
                                     quranState.closeSurah()
                                     quranBrowseOpen = true
                                 },
-                                onOpenAdminDashboard = { adminDashboardOpen = true },
                                 request = readRequest,
                                 onRequestHandled = { readRequest = null },
                                 onReturn = {
@@ -521,7 +523,7 @@ fun ZikrApp() {
                                     }
                                 }
                             )
-                            AppTab.Media -> MediaScreen(mediaWeb, onExit = { currentTab = AppTab.Home })
+                            AppTab.Media -> MediaScreen(mediaWeb, darkMode, onExit = { currentTab = AppTab.Home })
                         }
                     }
                     }
@@ -554,8 +556,7 @@ fun ZikrApp() {
                             }
                         }
                     },
-                    onHome = { screen = AppScreen.Dashboard },
-                    onStudio = { screen = AppScreen.Studio }
+                    onHome = { screen = AppScreen.Dashboard }
                 )
 
                 AppScreen.Studio -> SceneStudioHost(
@@ -746,6 +747,10 @@ fun ZikrApp() {
                 onToggleDeveloperMode = {
                     devModePref = !devModePref
                     store.developerMode = devModePref
+                },
+                onOpenAdminDashboard = {
+                    settingsOpen = false
+                    adminDashboardOpen = true
                 },
                 onSignIn = {
                     settingsOpen = false

@@ -61,6 +61,7 @@ fun SettingsScreen(
     onToggleDarkMode: () -> Unit,
     developerMode: Boolean,
     onToggleDeveloperMode: () -> Unit,
+    onOpenAdminDashboard: () -> Unit,
     onSignIn: () -> Unit,
     onProfile: () -> Unit,
     onOpenQuranSettings: () -> Unit,
@@ -265,9 +266,16 @@ fun SettingsScreen(
                     SettingsSection("Developer") {
                         SettingsToggleRow(
                             "Developer Mode",
-                            "Show publishing tools and the admin dashboard in Read",
+                            "Show publishing tools in Read",
                             developerMode,
                             onToggleDeveloperMode
+                        )
+                        Divider()
+                        SettingsActionRow(
+                            title = "Admin dashboard",
+                            subtitle = "Scenes, users and reports",
+                            action = "Open",
+                            onClick = onOpenAdminDashboard
                         )
                     }
                 }

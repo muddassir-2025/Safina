@@ -42,21 +42,37 @@ fun decodePngDataUrl(dataUrl: String): ByteArray? = runCatching {
     if (base64.isBlank()) null else Base64.decode(base64, Base64.DEFAULT)
 }.getOrNull()
 
+/** True for a scene caught before it drew anything: one flat colour, or nothing readable. */
+internal fun isBlankPicture(dataUrl: String): Boolean {
+    val bytes = decodePngDataUrl(dataUrl) ?: return true
+    val bitmap = runCatching { BitmapFactory.decodeByteArray(bytes, 0, bytes.size) }.getOrNull() ?: return true
+    val first = bitmap.getPixel(0, 0)
+    for (y in 0 until bitmap.height step maxOf(1, bitmap.height / 40)) {
+        for (x in 0 until bitmap.width step maxOf(1, bitmap.width / 40)) {
+            if (bitmap.getPixel(x, y) != first) return false
+        }
+    }
+    return true
+}
+
 @Composable
 private fun rememberThumbnail(sceneId: String, version: Int): ImageBitmap? {
     if (!sceneId.startsWith(HTML_SCENE_PREFIX)) return null
     val context = LocalContext.current
     val store = remember { ZikrStore(context) }
     val id = sceneId.removePrefix(HTML_SCENE_PREFIX)
-    val bitmap by produceState<ImageBitmap?>(initialValue = null, id, version) {
-        val file = store.thumbnailFile(id)
-        value = if (file.length() > 0L) {
-            withContext(Dispatchers.IO) {
-                BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
-            }
-        } else null
+    // produceState keeps its old value when a key changes, so the scene gets its own state.
+    return key(id) {
+        val bitmap by produceState<ImageBitmap?>(initialValue = null, version) {
+            val file = store.thumbnailFile(id)
+            value = if (file.length() > 0L) {
+                withContext(Dispatchers.IO) {
+                    BitmapFactory.decodeFile(file.absolutePath)?.asImageBitmap()
+                }
+            } else null
+        }
+        bitmap
     }
-    return bitmap
 }
 
 /**
@@ -153,45 +169,53 @@ fun ThumbnailHarvester(
     var cursor by remember(version) { mutableIntStateOf(0) }
     val meta = missing.getOrNull(cursor)
     if (meta == null) return
-    val html by produceState<String?>(null, meta.id) {
+    // Everything below belongs to one scene. Without the key, the first frame of the next
+    // scene still held the previous document, and its picture was saved under the wrong name.
+    key(meta.id) {
+        HarvestScene(
+            meta = meta,
+            store = store,
+            onDone = { url ->
+                url?.let(::decodePngDataUrl)?.let { store.saveThumbnail(meta.id, it) }
+                if (url != null) onCaptured()
+                cursor++
+            }
+        )
+    }
+}
+
+/** Renders one scene off-screen and reports its picture once, or null if it never drew. */
+@Composable
+private fun HarvestScene(meta: HtmlSceneMeta, store: ZikrStore, onDone: (String?) -> Unit) {
+    val html by produceState<String?>(null) {
         value = withContext(Dispatchers.IO) { store.readHtml(meta.id) }
     }
-    val document = html ?: return
-    var handled by remember(meta.id) { mutableStateOf(false) }
-
-    LaunchedEffect(meta.id, cursor) {
-        delay(7_000)
-        if (!handled) {
-            handled = true
-            cursor++
-        }
+    var handled by remember { mutableStateOf(false) }
+    fun finish(url: String?) {
+        if (handled) return
+        handled = true
+        onDone(url)
     }
-
-    // A new WebView per scene: AndroidView keeps its first document otherwise.
-    key(meta.id) {
-        Box(
-            Modifier
-                .offset(x = 0.dp, y = 0.dp)
-                .alpha(0f)
-                .size(300.dp, 460.dp)
-        ) {
-            HtmlSceneLayer(
-                html = document,
-                progress = 0.3f,
-                tapSignal = 0,
-                tapX = 0.5f,
-                tapY = 0.65f,
-                paused = false,
-                captureFrame = true,
-                onSnapshot = { url ->
-                    if (!handled) {
-                        handled = true
-                        decodePngDataUrl(url)?.let { store.saveThumbnail(meta.id, it) }
-                        onCaptured()
-                        cursor++
-                    }
-                }
-            )
-        }
+    LaunchedEffect(Unit) {
+        delay(14_000)
+        finish(null)
+    }
+    val document = html ?: return
+    Box(
+        Modifier
+            .offset(x = 0.dp, y = 0.dp)
+            .alpha(0f)
+            .size(300.dp, 460.dp)
+    ) {
+        HtmlSceneLayer(
+            html = document,
+            progress = 0.3f,
+            tapSignal = 0,
+            tapX = 0.5f,
+            tapY = 0.65f,
+            paused = false,
+            captureFrame = true,
+            onSnapshot = { finish(it) }
+        )
     }
 }

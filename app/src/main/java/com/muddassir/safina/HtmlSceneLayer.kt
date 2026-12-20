@@ -206,12 +206,14 @@ fun HtmlSceneLayer(
     LaunchedEffect(loaded.value, captureFrame) {
         if (!loaded.value || !captureFrame) return@LaunchedEffect
         val view = webRef.value ?: return@LaunchedEffect
-        delay(1_500)
-        if (snapshotSent.value) return@LaunchedEffect
-        val url = captureView(view)
-        if (url != null) {
-            snapshotSent.value = true
-            onSnapshot(url)
+        repeat(8) {
+            delay(1_500)
+            if (snapshotSent.value) return@LaunchedEffect
+            val url = captureView(view)
+            if (url != null && !isBlankPicture(url)) {
+                snapshotSent.value = true
+                onSnapshot(url)
+            }
         }
     }
 
@@ -227,7 +229,7 @@ fun HtmlSceneLayer(
                     val url = runCatching {
                         JSONTokener(result ?: "").nextValue() as? String
                     }.getOrNull()
-                    if (!url.isNullOrBlank() && url.startsWith("data:image") && url.length > 400) {
+                    if (!url.isNullOrBlank() && url.startsWith("data:image") && !isBlankPicture(url)) {
                         snapshotSent.value = true
                         onSnapshot(url)
                     }

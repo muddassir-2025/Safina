@@ -373,6 +373,7 @@ class ZikrStore(private val context: Context) {
             } else {
                 iterator.remove()
                 deleteHtml(meta.id)
+                deleteThumbnail(meta.id)
             }
         }
 
@@ -627,7 +628,12 @@ class ZikrStore(private val context: Context) {
 
     /* ---------- scene thumbnails (a real snapshot of the scene) ---------- */
 
-    fun thumbnailFile(id: String): File = File(sceneDir(), "$id.thumb.png")
+    /** Older builds could save one scene's picture under another's name; those are taken again. */
+    fun dropOldThumbnails() {
+        runCatching { sceneDir().listFiles()?.filter { it.name.endsWith(".thumb.png") }?.forEach { it.delete() } }
+    }
+
+    fun thumbnailFile(id: String): File = File(sceneDir(), "$id.thumb2.png")
 
     fun hasThumbnail(id: String): Boolean = thumbnailFile(id).length() > 0L
 
