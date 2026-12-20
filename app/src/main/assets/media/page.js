@@ -73,14 +73,19 @@
       border-top-color: #f1f1f1; animation: safina-spin .9s linear infinite; }
     @keyframes safina-spin { to { transform: rotate(360deg); } }
     html.safina-covered #safina-cover { display: block; }
+    #safina-count { position: fixed; top: 56px; right: 10px; z-index: 900; padding: 4px 10px; border-radius: 12px; pointer-events: none;
+      background: rgba(0,0,0,.42); color: rgba(255,255,255,.92); font: 500 12px/16px Roboto, sans-serif;
+      -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+    #safina-count[hidden], html.safina-covered #safina-count { display: none; }
     html.safina-checking #video-preview-portal { visibility: hidden !important; }
     #safina-report { display: flex; align-items: center; gap: 12px; width: 100%; height: 48px; padding: 0 12px; border: 0; background: none;
       color: inherit; font: 400 16px/22px Roboto, sans-serif; text-align: start; }
     #safina-report svg { width: 24px; height: 24px; fill: currentColor; flex: none; }
     /* YouTube measured the menu before this row was added */
     .ytSpecBottomSheetLayoutContentWrapper:has(#safina-report) { max-height: 60vh !important; }
-    .safina-icon { width: 40px; height: 48px; padding: 12px 8px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
-    .safina-icon.on, #safina-gear { opacity: 1; }
+    .safina-icon { width: 40px; height: 48px; padding: 12px 8px; border: 0; background: none; color: inherit; flex: none; opacity: .5; position: relative; }
+    .safina-icon.on { opacity: 1; }
+    .safina-icon.on::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: 5px; height: 2.5px; border-radius: 2px; background: currentColor; }
     .safina-icon svg { width: 24px; height: 24px; display: block; fill: currentColor; }
     /* Description and comments under a video */
     #safina-about { padding: 4px 12px 8px; font: 400 14px/21px Roboto, sans-serif; color: #0f0f0f; }
@@ -156,14 +161,15 @@
       .filter(function (r) { return r.width > 0; });
     if (buttons.length && header.width > 0) {
       var from = logo.getBoundingClientRect().right, to = Math.min.apply(null, buttons.map(function (r) { return r.left; }));
-      // Halfway between the two middles: exactly one or the other looks off.
-      middle = Math.max(middle, (middle + Math.min((from + to) / 2, to - group.offsetWidth / 2) - header.left) / 2);
+      // A third of the way from the one middle to the other: exactly either of them looks off.
+      middle += Math.max(0, Math.min((from + to) / 2, to - group.offsetWidth / 2) - header.left - middle) / 3;
     }
     var place = header.width > 0 ? Math.round(middle) + 'px' : '50%';
     if (group.style.left !== place) group.style.left = place;
     function mark(id, on) { document.getElementById(id).classList.toggle('on', on); }
     mark('safina-home', location.pathname === '/');
     mark('safina-subs', location.pathname.indexOf('/feed/subscriptions') === 0);
+    mark('safina-gear', /^\/(select_site|account|settings)/.test(location.pathname));
     mark('safina-library', /^\/feed\/(library|you|history|playlists)/.test(location.pathname));
   }
 
@@ -536,13 +542,6 @@
       var picture = first.length < JUDGED_VIDEOS && !card.parentElement.closest(CARDS) && linkedThumbnail(card);
       if (picture) add(first, picture, card.textContent, card.matches('[data-safina-bad], [data-safina-explicit]'));
     });
-    var results = first.join();
-    // The previous search's results stay on the page until the new ones arrive.
-    if (!search.decided && (!results || (results === search.old && now - search.opened < 4000))) {
-      if (now - search.opened > JUDGE_MS + 2000) search.decided = true;
-      return !search.decided;
-    }
-    lastResults = results;
     var limit = first.length < 8 ? JUDGED_SHORTS_ALONE : JUDGED_SHORTS;
     document.querySelectorAll('ytm-shorts-lockup-view-model a[href*="/shorts/"], ytm-reel-item-renderer a[href*="/shorts/"]').forEach(function (a) {
       var id = shortId(new URL(a.href, location.href).pathname), picture = id && thumbnail(id, true);
@@ -552,6 +551,14 @@
       picture.distance = innerHeight / 2; // After the results on the first screen.
       wanted.push(picture);
     });
+    // A search can start with Shorts only.
+    var results = first.concat(shorts).join();
+    // The previous search's results stay on the page until the new ones arrive.
+    if (!search.decided && (!results || (results === search.old && now - search.opened < 4000))) {
+      if (now - search.opened > JUDGE_MS + 2000) search.decided = true;
+      return !search.decided;
+    }
+    lastResults = results;
     function count(list, kind) { return list.filter(function (flag) { return flag === kind; }).length; }
     var top = flags.slice(0, Math.min(10, first.length)), all = flags.length;
     var most = Math.max(4, Math.floor(all / 2) + 1);
@@ -672,6 +679,29 @@
     document.querySelectorAll('video').forEach(function (v) { v.muted = true; if (!v.paused) v.pause(); });
   }
 
+  /* How many videos were left out of this search or feed; cards come and go while scrolling, so they are remembered. */
+  var left = { address: null, keys: new Set() };
+  function showCount() {
+    var address = location.pathname + location.search, badge = document.getElementById('safina-count');
+    if (left.address !== address) left = { address: address, keys: new Set() };
+    var listed = /^\/(results|feed\/subscriptions)?$/.test(location.pathname);
+    if (listed) document.querySelectorAll('[data-safina-bad], [data-safina-explicit]').forEach(function (card) {
+      // Shelves that are never shown don't count.
+      if (card.parentElement.closest(CARDS) || !card.parentElement.checkVisibility || !card.parentElement.checkVisibility()) return;
+      var picture = linkedThumbnail(card);
+      if (picture) left.keys.add(picture.key);
+    });
+    var text = listed && left.keys.size > 1 ? left.keys.size + ' filtered' : '';
+    if (!badge) {
+      if (!text || !document.body) return;
+      badge = make('div');
+      badge.id = 'safina-count';
+      document.body.appendChild(badge);
+    }
+    if (badge.textContent !== text) badge.textContent = text;
+    if (badge.hidden !== !text) badge.hidden = !text;
+  }
+
   /* ---------------- "Report to Safina" in a video's three-dot menu ---------------- */
 
   var FLAG = 'M6 2a1 1 0 0 0-1 1v18a1 1 0 1 0 2 0v-6h11.4a1 1 0 0 0 .86-1.5L16.7 9l2.56-4.5A1 1 0 0 0 18.4 3H7a1 1 0 0 0-1-1zm1 3h9.7l-1.8 3.5a1 1 0 0 0 0 1L16.7 13H7z';
@@ -728,7 +758,7 @@
     sheet.appendChild(row);
   }
 
-  function scan() { loadGone(); hideExplicit(); checkThumbnails(); addReportRow(); checkThumbnails(); guard(); }
+  function scan() { loadGone(); hideExplicit(); checkThumbnails(); addReportRow(); checkThumbnails(); guard(); showCount(); }
   // New cards are handled before they are drawn; a busy page is then left alone for a moment.
   var queued = false, last = 0;
   function schedule() {
