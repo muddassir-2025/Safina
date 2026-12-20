@@ -23,11 +23,17 @@
     ['body ?con\\w*|backless|swim ?week|miami swim', 'chair|stool|bench|booster|hijab|modest'],
     ['bhojpuri( \\w+){0,2} (songs?|video|gana|gaana|dance|hit)|भोजपुरी( \\S+){0,2} (सॉन्ग|गाना|गाने|वीडियो|गीत)', 'bhajan|bhakti|comedy|news|chhath|भजन|भक्ति|छठ|निर्गुण'],
     ['ch[uo]dai|chudi|nang[iae]|nangi ladki|randi|desi mms|viral mms|mms (video|leak\\w*)|leaked (video|mms|photos?)'],
+    // Spanish, Portuguese, French, German, Italian, Turkish, Indonesian, Malay, Vietnamese, Russian
+    ['sexe|seks|sesso|секс', ADVICE + '|haramd[ıi]r|g[üu]nah|dosa|ислам\\S*|харам\\S*|грех\\S*|хадис\\S*|éducation|educaci[oó]n|educa[cç][aã]o'],
+    ['desnud[ao]s|mujer desnuda|chicas? desnudas?|tetas|culona|peladas?( gostosa)?s?|gostosas?|mulher(es)? nuas?|femmes? nues?|filles? nues?|nackte (frau|frauen|m[äa]dchen)|donn[ae] nud[ae]|ragazz[ae] nud[ae]|' +
+      'seksi|[çc][ıi]plak|bokep|telanjang|bugil|kh[ỏo]a th[âa]n|порно\\S*|голы[ех]|голая|эротик\\S*|эротическ\\S*|сексуальн\\S*|stringtanga|maillot de bain (try|haul|essayage)'],
     ['سكس\\w*|سکس|اباحي\\w*|إباحي\\w*|فحش فلم', ADVICE],
     ['عارية|عاريات|عري|لانجري|ملابس داخلية|بيكيني|مثيرة جنسيا|ننگی|ننگا|برہنہ'],
     ['सेक्स|पोर्न|अश्लील', 'लत|हराम|गुनाह|इस्लाम|छोड़\\S*'],
     ['सेक्सी|नंगी|नंगा|चुदाई|ब्रा पैंटी|हॉट (भाभी|लड़की|सीन|वीडियो)']
   ];
+  // Scripts written without spaces: these are found inside longer words as well.
+  var EXPLICIT_ANYWHERE = /야동|섹시|노출 ?(패션|의상|방송)|비키니|란제리|エロい|エロ動画|巨乳|グラビア|セクシー|水着(美女|ギャル|グラビア)|裸体|比基尼|色情|情色|性感(美女|内衣|热舞|熱舞)|หนังโป๊|เซ็กซี่/;
   function whole(words) {
     return new RegExp('(?<![\\p{L}\\p{M}\\p{N}])(?:' + words + ')(?![\\p{L}\\p{M}\\p{N}])', 'u');
   }
@@ -59,35 +65,55 @@
 
   /* Dance, and songs that point to women, are left out even when the thumbnail is harmless. */
   var DANCE = whole('dances?|dancing|dancers?|choreograph\\w*|mujra|garba|dandiya|ballet|ballerinas?|zumba|kathak|bharat(a)?nat(h)?yam|k[ -]?pop|girl ?groups?|blackpink|itzy|aespa|newjeans|le sserafim|item (songs?|numbers?|girls?)|' +
+    'cheerleaders?|cheerleading|reggaeton|reguet[oó]n|perreo|bachata|kizomba|tango|' +
+    'bailes?|bailando|bailar|bailarinas?|coreograf[ií]as?|danzas?|dan[cç]a|dan[cç]as|dan[cç]ando|dan[cç]arinas?|funk carioca|' +
+    'danses?|danser|danseuses?|chor[ée]graphies?|tanz|tanzen|tanzt|t[äa]nzerin(nen)?|balli|ballo|ballare|balletto|ballerine|' +
+    'dans[ıi]|dans[öo]z|oryantal|jogette?|goyang(an)?|tarian|menari|dangdut|khi[êe]u v[ũu]|v[ũu] đạo|' +
+    'тан(ец|цы|ца|цев|цует|цуют|цевать)|танцовщиц\\S*|хореограф\\S*|নাচ|ড্যান্স|নৃত্য|நடனம்|டான்ஸ்|డాన్స్|' +
     'डांस|डान्स|नृत्य|नाच|ठुमके?|ڈانس|رقص\\S*|الرقص|راقصة');
   // Said about men, animals or games; a word for women in the same title outweighs it.
-  var DANCE_OK = whole('men|mens|man|boys?|male|guys?|bees?|birds?|lions?|dragons?|robots?|peacocks?|spiders?|whirling|dabke|haka|football|goals?|fortnite|minecraft|roblox|sword|رجال|شباب');
+  var DANCE_OK = whole('last dance|men|mens|man|boys?|male|guys?|bees?|birds?|lions?|dragons?|robots?|peacocks?|spiders?|whirling|dabke|haka|football|goals?|fortnite|minecraft|roblox|sword|hombres?|chicos|homens|hommes|gar[cç]ons|m[äa]nner|jungs|uomini|ragazzi|erkek(ler)?|pria|мужчин\\S*|парн\\S*|رجال|شباب');
   var SONG = whole('songs?|music|musical|official (video|audio)|video song|lyrics?|lyrical|lyric video|m ?v|remix|mashup|concert|live performance|singers?|singing|jukebox|albums?|gaa?na|gane|gaane|geet|hits|hook ?steps?|sangeet|' +
     't ?series|zee music\\w*|sony ?music\\w*|tips official|speed records|saregama\\w*|desi music factory|white hill|aditya music|\\w*vevo|' +
+    'afrobeats?|amapiano|[jc][ -]?pop|pop (hits|charts?)|eurovision|billboard|karaoke|baladas?|ballads?|playlist|' +
+    'canci[oó]n(es)?|m[úu]sicas?|v[ií]deo ?clipe?|clipe|v[ií]deo oficial|letra|chansons?|musique|clip officiel|musik(video)?|schlager|canzon[ei]|musica|video ufficiale|' +
+    'песн\\S*|музык\\S*|клип\\S*|[şs]ark[ıi](s[ıi]|lar[ıi]?)?|m[üu]zik|klip|lagu|lirik|nyanyi|nh[ạa]c|b[àa]i h[áa]t|গান|பாடல்\\S*|పాట\\S*|آهنگ|موزیک|ترانه|' +
     'गाना|गाने|गीत|सॉन्ग|संगीत|گانا|گانے|گیت|نغمہ|[أا]غني[ةه]|[أا]غاني|موسيقى|كليب');
   // Film, love and party songs nearly always show women, so their names count as well.
   var WOMEN = whole('bollywood|tollywood|kollywood|bhojpuri|haryanvi|romantic|romance|(love|party|hindi|punjabi|tamil|telugu|film|movie|wedding|sangeet) (songs?|music|hits|gaa?na|gane|gaane|geet|mashup|jukebox)|hook ?steps?|sangeet performances?|बॉलीवुड|रोमांटिक|(हिंदी|लव) (सॉन्ग|गाना|गाने|गीत)|' +
     'girls?|girlfriends?|women|woman|females?|lady|ladies|actress(es)?|heroines?|queens?|divas?|brides?|bridal|dulhan\\w*|bhabhi|aunt(y|ies|i)|wife|biwi|saali|bahu|' +
+    'chicas?|mujer(es)?|novias?|se[ñn]oritas?|reinas?|mulher(es)?|meninas?|garotas?|noivas?|filles?|femmes?|meufs?|mari[ée]e|m[äa]dchen|frau(en)?|braut|ragazz[ae]|donn[ae]|sposa|' +
+    'девушк\\S*|девочк\\S*|девчон\\S*|женщин\\S*|невест\\S*|красотк\\S*|k[ıi]z(lar)?|kad[ıi]n(lar)?|gelin|gadis|cewek|wanita|perempuan|ph[ụu] n[ữu]|c[ôo] g[áa]i|g[áa]i|' +
+    'মেয়ে\\S*|பெண்\\S*|دختر\\S*|زن|زنان|canciones de amor|chansons? d amour|rom[âa]ntic[ao]s?|rom[âa]ntik|romantiques?|' +
     'ladki\\w*|kudi|kudiyan|gori|haseena|saree|sari|lehenga|ghagra|chunari|jhumka|payal|kajal|' +
     'लड़की|लड़कियां|भाभी|दुल्हन|साड़ी|गोरी|लहंगा|चुनरी|हसीना|لڑکی|لڑکیاں|دلہن|دلہنیا|حسینہ|بنات|بنت|فتاة|فتيات|نساء|امر[أا]ة|عروس|عروسة|' +
     'nora fatehi|katrina( kaif)?|deepika( padukone)?|alia bhatt|kareena|kriti sanon|kiara advani|janhvi( kapoor)?|sara ali khan|shraddha kapoor|disha patani|jacqueline|tamann?aah?( bhatia)?|' +
     'rashmika( mandanna)?|samantha|pooja hegde|urvashi rautela|malaika|madhuri( dixit)?|sapna choudhary|neha kakkar|shreya ghoshal|sunidhi chauhan|dhvani bhanushali|' +
     'blackpink|itzy|aespa|newjeans|le sserafim|taylor swift|ariana grande|dua lipa|beyonc[eé]|rihanna|shakira|selena gomez|billie eilish|katy perry|nicki minaj|cardi b|doja cat|sabrina carpenter|' +
+    'karol g|anitta|rosal[ií]a|becky g|shenseea|tyla|ayra starr|aya nakamura|ava max|rita ora|charli xcx|chappell roan|madison beer|megan thee stallion|sza|hadise|aleyna tilki|inna|googoosh|' +
+    'via vallen|nella kharisma|ayu ting ting|babymonster|' +
     'lady gaga|miley cyrus|olivia rodrigo|adele|jennifer lopez|nancy ajram|elissa|haifa wehbe|نانسي عجرم|اليسا|هيفاء');
-  var MUSIC_OK = whole(ADVICE + '|nas(h)?eeds?|anas(h)?eeds?|naats?|hamd|nursery|rhymes?|alphabet|abc|kids|children|lullab(y|ies)|bhajans?|no music|without music|vocals? only|نشيد|[أا]ناشيد|نعت|حمد');
+  var MUSIC_OK = whole(ADVICE + '|nas(h)?eeds?|anas(h)?eeds?|naats?|hamd|nursery|rhymes?|alphabet|abc|kids|children|lullab(y|ies)|bhajans?|no music|without music|sholawat|shalawat|salawat|nasyid|qasidah?|ilahi(ler)?|нашид\\S*|enfants?|comptines?|ni[ñn]os|infantil(es)?|crian[cç]as|anak|[çc]ocuk\\S*|kinder\\S*|bambini|детск\\S*|детей|g[üu]nah|haramd[ıi]r|vocals? only|نشيد|[أا]ناشيد|نعت|حمد');
+
+  // Korean, Japanese, Chinese and Thai
+  var DANCE_ANYWHERE = /댄스|춤추|춤을|안무|직캠|걸그룹|ダンス|踊って|踊り子|舞蹈|跳舞|热舞|熱舞|广场舞|廣場舞|女团|女團|เต้น/;
+  var SONG_ANYWHERE = /노래|뮤직비디오|음악|커버곡|가수|歌ってみた|音楽|主題歌|歌手|歌曲|情歌|音乐|音樂|เพลง/;
+  var WOMEN_ANYWHERE = /여자|여성|여신|소녀|女の子|女子|女性|美女|女孩|女生|小姐姐|美少女|女歌手|情歌|ผู้หญิง|สาว/;
+  var KIDS_ANYWHERE = /동요|어린이|童謡|こども|子供|儿歌|兒歌|儿童|兒童|เด็ก/;
 
   /** For video titles only, not for searches or comments. */
   window.__safinaWomenMusic = function (text) {
     var t = plain(text);
     if (!t || MUSIC_OK.test(t)) return false;
-    var women = WOMEN.test(t);
+    var women = WOMEN.test(t) || WOMEN_ANYWHERE.test(t);
+    if (DANCE_ANYWHERE.test(t) || women && SONG_ANYWHERE.test(t)) return !KIDS_ANYWHERE.test(t);
     return DANCE.test(t) && (women || !DANCE_OK.test(t)) || women && SONG.test(t);
   };
   window.__safinaSuspicious = function (text) { return SUSPICIOUS.test(plain(text)); };
   window.__safinaExplicit = function (text, isSearch) {
     var t = plain(text);
     if (!t) return false;
-    return compiled.some(function (rule) { return rule[0].test(t) && !(rule[1] && rule[1].test(t)); }) ||
+    return EXPLICIT_ANYWHERE.test(t) || compiled.some(function (rule) { return rule[0].test(t) && !(rule[1] && rule[1].test(t)); }) ||
       (!!isSearch && SEARCH_ONLY.test(t) && !SEARCH_OK.test(t));
   };
 })();
