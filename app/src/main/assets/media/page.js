@@ -406,6 +406,7 @@
     'ytm-channel-renderer, ytm-channel-list-item-renderer, ytm-channel-list-sub-menu-avatar-renderer, ytm-backstage-post-thread-renderer, ytm-post-renderer, ytm-compact-radio-renderer, ' +
     'yt-searchbox [role="option"], yt-searchbox [class*="uggestion"] li, ytm-search-suggestions li';
   var explicit = window.__safinaExplicit || function () { return false; };
+  var womenMusic = window.__safinaWomenMusic || function () { return false; };
   var checked = new WeakMap();
 
   function hideExplicit() {
@@ -415,7 +416,8 @@
       if (checked.get(card) === text) return;
       checked.set(card, text);
       var labels = [].map.call(card.querySelectorAll('[aria-label]'), function (e) { return e.getAttribute('aria-label'); });
-      card.toggleAttribute('data-safina-explicit', explicit(text) || labels.some(function (label) { return explicit(label); }));
+      var isVideo = !card.matches('ytm-backstage-post-thread-renderer, ytm-post-renderer') && card.querySelector('a[href*="/watch?"], a[href*="/shorts/"]');
+      card.toggleAttribute('data-safina-explicit', explicit(text) || !!isVideo && womenMusic(text) || labels.some(function (label) { return explicit(label); }));
     });
   }
 
@@ -554,7 +556,7 @@
       var id = shortId(new URL(a.href, location.href).pathname), picture = id && thumbnail(id, true);
       if (!picture || shorts.length >= limit || shorts.indexOf(picture.key) >= 0) return;
       var card = a.closest('ytm-shorts-lockup-view-model, ytm-reel-item-renderer');
-      add(shorts, picture, card.textContent, explicit(card.textContent));
+      add(shorts, picture, card.textContent, explicit(card.textContent) || womenMusic(card.textContent));
       picture.distance = innerHeight * 1.5; // After the first videos.
       wanted.push(picture);
     });
@@ -655,14 +657,14 @@
     }
     var id = location.pathname === '/watch' ? query.get('v') : shortId(location.pathname);
     var video = id && (window.__safinaVideos || {})[id];
-    var bad = explicit(document.title), picture = current();
+    var bad = explicit(document.title) || !!id && womenMusic(document.title), picture = current();
     if (id && gone.videos.has(id)) return 'This video is hidden';
     if (picture && scores.has(picture.key)) bad = bad || isBad(scores.get(picture.key), document.title);
     if (video) {
       var hashtags = (video.description.match(/#[^\s#]+/g) || []);
       var marks = video.tags.concat(hashtags).filter(function (tag) { return explicit(tag); });
       // One odd tag can be a mistake; two are not. Advice in the title clears the tags.
-      bad = bad || video.unsafe || explicit(video.title) || marks.length > 1 && explicit(video.title + ' . ' + marks.join(' . '));
+      bad = bad || video.unsafe || explicit(video.title) || womenMusic(video.title + ' ' + video.author) || marks.length > 1 && explicit(video.title + ' . ' + marks.join(' . '));
     }
     return bad ? 'This video is hidden' : null;
   }

@@ -57,6 +57,32 @@
       .replace(/\s+/g, ' ').trim();
   }
 
+  /* Dance, and songs that point to women, are left out even when the thumbnail is harmless. */
+  var DANCE = whole('dances?|dancing|dancers?|choreograph\\w*|mujra|garba|dandiya|ballet|ballerinas?|zumba|kathak|bharat(a)?nat(h)?yam|k[ -]?pop|girl ?groups?|blackpink|itzy|aespa|newjeans|le sserafim|item (songs?|numbers?|girls?)|' +
+    'डांस|डान्स|नृत्य|नाच|ठुमके?|ڈانس|رقص\\S*|الرقص|راقصة');
+  // Said about men, animals or games; a word for women in the same title outweighs it.
+  var DANCE_OK = whole('men|mens|man|boys?|male|guys?|bees?|birds?|lions?|dragons?|robots?|peacocks?|spiders?|whirling|dabke|haka|football|goals?|fortnite|minecraft|roblox|sword|رجال|شباب');
+  var SONG = whole('songs?|music|musical|official (video|audio)|video song|lyrics?|lyrical|lyric video|m ?v|remix|mashup|concert|live performance|singers?|singing|jukebox|albums?|gaa?na|gane|gaane|geet|hits|hook ?steps?|sangeet|' +
+    't ?series|zee music\\w*|sony ?music\\w*|tips official|speed records|saregama\\w*|desi music factory|white hill|aditya music|\\w*vevo|' +
+    'गाना|गाने|गीत|सॉन्ग|संगीत|گانا|گانے|گیت|نغمہ|[أا]غني[ةه]|[أا]غاني|موسيقى|كليب');
+  // Film, love and party songs nearly always show women, so their names count as well.
+  var WOMEN = whole('bollywood|tollywood|kollywood|bhojpuri|haryanvi|romantic|romance|(love|party|hindi|punjabi|tamil|telugu|film|movie|wedding|sangeet) (songs?|music|hits|gaa?na|gane|gaane|geet|mashup|jukebox)|hook ?steps?|sangeet performances?|बॉलीवुड|रोमांटिक|(हिंदी|लव) (सॉन्ग|गाना|गाने|गीत)|' +
+    'girls?|girlfriends?|women|woman|females?|lady|ladies|actress(es)?|heroines?|queens?|divas?|brides?|bridal|dulhan\\w*|bhabhi|aunt(y|ies|i)|wife|biwi|saali|bahu|' +
+    'ladki\\w*|kudi|kudiyan|gori|haseena|saree|sari|lehenga|ghagra|chunari|jhumka|payal|kajal|' +
+    'लड़की|लड़कियां|भाभी|दुल्हन|साड़ी|गोरी|लहंगा|चुनरी|हसीना|لڑکی|لڑکیاں|دلہن|دلہنیا|حسینہ|بنات|بنت|فتاة|فتيات|نساء|امر[أا]ة|عروس|عروسة|' +
+    'nora fatehi|katrina( kaif)?|deepika( padukone)?|alia bhatt|kareena|kriti sanon|kiara advani|janhvi( kapoor)?|sara ali khan|shraddha kapoor|disha patani|jacqueline|tamann?aah?( bhatia)?|' +
+    'rashmika( mandanna)?|samantha|pooja hegde|urvashi rautela|malaika|madhuri( dixit)?|sapna choudhary|neha kakkar|shreya ghoshal|sunidhi chauhan|dhvani bhanushali|' +
+    'blackpink|itzy|aespa|newjeans|le sserafim|taylor swift|ariana grande|dua lipa|beyonc[eé]|rihanna|shakira|selena gomez|billie eilish|katy perry|nicki minaj|cardi b|doja cat|sabrina carpenter|' +
+    'lady gaga|miley cyrus|olivia rodrigo|adele|jennifer lopez|nancy ajram|elissa|haifa wehbe|نانسي عجرم|اليسا|هيفاء');
+  var MUSIC_OK = whole(ADVICE + '|nas(h)?eeds?|anas(h)?eeds?|naats?|hamd|nursery|rhymes?|alphabet|abc|kids|children|lullab(y|ies)|bhajans?|no music|without music|vocals? only|نشيد|[أا]ناشيد|نعت|حمد');
+
+  /** For video titles only, not for searches or comments. */
+  window.__safinaWomenMusic = function (text) {
+    var t = plain(text);
+    if (!t || MUSIC_OK.test(t)) return false;
+    var women = WOMEN.test(t);
+    return DANCE.test(t) && (women || !DANCE_OK.test(t)) || women && SONG.test(t);
+  };
   window.__safinaSuspicious = function (text) { return SUSPICIOUS.test(plain(text)); };
   window.__safinaExplicit = function (text, isSearch) {
     var t = plain(text);
