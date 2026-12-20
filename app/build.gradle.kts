@@ -36,6 +36,9 @@ android {
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
+        // The thumbnail model's library is large; phones use only these two.
+        ndk { abiFilters += listOf("arm64-v8a", "armeabi-v7a") }
+
         buildConfigField("String", "API_BASE_URL", "\"$safinaApiBaseUrl\"")
         buildConfigField("String", "AUTH_REDIRECT", "\"safina://auth\"")
     }
@@ -68,6 +71,8 @@ android {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
     }
+    // The model is mapped straight from the APK.
+    androidResources { noCompress += "onnx" }
     buildFeatures {
         compose = true
         buildConfig = true
@@ -92,6 +97,7 @@ dependencies {
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.work.runtime.ktx)
     implementation(libs.androidx.webkit)
+    implementation(libs.onnxruntime.android)
     implementation(libs.androidx.fragment)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     testImplementation(libs.junit)

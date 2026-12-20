@@ -36,4 +36,27 @@
     get: function () { return first; },
     set: function (value) { first = prune(value); }
   });
+
+  /* Thumbnails stay blurred until page.js hears from the app that they are fine. */
+  var style = document.createElement('style');
+  style.textContent = `
+    img[src*="//i"][src*=".ytimg.com/"]:not([data-safina-ok]), ytm-backstage-image-renderer img:not([data-safina-ok]) {
+      filter: blur(22px) !important; clip-path: inset(0); }
+    img[data-safina-ok] { transition: filter .28s ease-out; }
+    .safina-wait { overflow: hidden !important; }
+    .safina-wait::after { content: ''; position: absolute; inset: 0; pointer-events: none;
+      background: linear-gradient(100deg, transparent 25%, rgba(255,255,255,.30) 50%, transparent 75%);
+      transform: translateX(-100%); animation: safina-shimmer 1.2s ease-in-out .12s infinite; }
+    @keyframes safina-shimmer { to { transform: translateX(100%); } }
+    @media (prefers-reduced-motion: reduce) { .safina-wait::after { animation: none; } }
+  `;
+  if (document.documentElement) document.documentElement.appendChild(style);
+  else {
+    // Nothing exists yet this early; the style goes in with the first element.
+    new MutationObserver(function (_, observer) {
+      if (!document.documentElement) return;
+      observer.disconnect();
+      document.documentElement.appendChild(style);
+    }).observe(document, { childList: true });
+  }
 })();

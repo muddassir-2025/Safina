@@ -50,7 +50,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebViewCompat
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import org.json.JSONObject
 import androidx.webkit.WebViewFeature
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -288,8 +295,14 @@ class MediaWebState(private val context: Context) {
             setAcceptThirdPartyCookies(view, true)
         }
         if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
-            WebViewCompat.addDocumentStartJavaScript(view, script("noads.js"), setOf("https://*.youtube.com"))
+            WebViewCompat.addDocumentStartJavaScript(view, script("start.js"), setOf("https://*.youtube.com"))
         }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            WebViewCompat.addWebMessageListener(view, "safinaThumbs", setOf("https://*.youtube.com")) { _, message, _, _, reply ->
+                message.data?.let { answerThumbnail(it, reply) }
+            }
+        }
+        scope.launch { thumbnails.prepare() }
         view.setBackgroundColor(if (dark) 0xFF0F0F0F.toInt() else Color.WHITE)
         view.settings.apply {
             javaScriptEnabled = true
@@ -486,9 +499,23 @@ class MediaWebState(private val context: Context) {
     }
 
     fun onPause() {
+        scope.launch { thumbnails.save() }
         webView?.let {
             it.onPause()
             it.pauseTimers()
+        }
+    }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+    private val thumbnails = ThumbnailChecker.get(context)
+
+    /** page.js asks about one picture; the answer is its score, or -1 when it couldn't be checked. */
+    private fun answerThumbnail(request: String, reply: JavaScriptReplyProxy) {
+        val json = runCatching { JSONObject(request) }.getOrNull() ?: return
+        val key = json.optString("key")
+        scope.launch {
+            val score = thumbnails.score(key, json.optString("url"), json.optBoolean("short")) ?: -1f
+            runCatching { reply.postMessage(JSONObject().put("key", key).put("score", score.toDouble()).toString()) }
         }
     }
 
@@ -545,6 +572,7 @@ class MediaWebState(private val context: Context) {
             }
         }
         webView = null
+        scope.cancel()
     }
 }
 

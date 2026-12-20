@@ -7,6 +7,9 @@
 -keepclassmembers class * extends androidx.room.RoomDatabase {
     <init>();
 }
+# ONNX Runtime's native code looks its Java classes up by name.
+-keep class ai.onnxruntime.** { *; }
+
 # AGP will combine all keep rule files in src/main/keepRules to pass to R8
 #
 # For more details, see

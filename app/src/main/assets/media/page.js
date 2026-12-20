@@ -59,11 +59,13 @@
     #safina-icons { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; z-index: 2; }
     #safina-icons.searching { display: none; }
     header.mobile-topbar-header:has(#safina-icons) .mobile-topbar-title { visibility: hidden; }
-    [data-safina-explicit] { display: none !important; }
+    /* Under the cover they keep their space, or YouTube would load more and more results */
+    [data-safina-explicit], html:not(.safina-covered) [data-safina-bad] { display: none !important; }
     #safina-cover { display: none; position: fixed; left: 0; right: 0; top: 48px; bottom: 0; z-index: 1000; padding: 35vh 32px 0;
       text-align: center; font: 500 16px/1.5 Roboto, sans-serif; background: #fff; color: #0f0f0f; }
     @media (prefers-color-scheme: dark) { #safina-cover { background: #0f0f0f; color: #f1f1f1; } }
     html.safina-covered #safina-cover { display: block; }
+    html.safina-checking #video-preview-portal { visibility: hidden !important; }
     .safina-icon { width: 40px; height: 48px; padding: 12px 8px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
     .safina-icon.on, #safina-gear { opacity: 1; }
     .safina-icon svg { width: 24px; height: 24px; display: block; fill: currentColor; }
@@ -136,7 +138,7 @@
   function saveList() {
     var ids = [];
     document.querySelectorAll('a[href*="/shorts/"]').forEach(function (a) {
-      if (a.closest('[data-safina-explicit]')) return;
+      if (a.closest('[data-safina-explicit], [data-safina-bad]')) return;
       var id = shortId(new URL(a.href, location.href).pathname);
       if (id && ids.indexOf(id) < 0) ids.push(id);
     });
@@ -197,15 +199,154 @@
     });
   }
 
+  /* Pictures: the app scores each thumbnail from 0 (fine) to 1 (explicit). */
+
+  var HIDE = 0.4, DOUBTFUL = 0.2, AT_ONCE = 6;
+  var suspicious = window.__safinaSuspicious || function () { return false; };
+  var scores = new Map(), asked = new Map(), waiting = 0;
+
+  function thumbnail(id, short) {
+    return { key: id + (short ? 's' : ''), url: 'https://i.ytimg.com/vi/' + id + '/mqdefault.jpg', short: short };
+  }
+  function thumbnailOf(img) {
+    var src = img.getAttribute('src') || '';
+    var m = src.match(/ytimg\.com\/\w+\/([\w-]{11})\/([^?]+)/);
+    // Playlist covers and pictures in posts
+    if (!m) return /^https:/.test(src) ? { key: src, url: src, short: false } : null;
+    var short = /^(oar|frame)/.test(m[2]) || !!img.closest('a[href*="/shorts/"], ytm-shorts-lockup-view-model');
+    // A video can have several thumbnails; those are checked as shown.
+    return /custom/.test(m[2]) && !short ? { key: m[1] + '/' + m[2], url: src, short: false } : thumbnail(m[1], short);
+  }
+  function linkedThumbnail(card) {
+    var a = card.querySelector('a[href*="/watch?"], a[href*="/shorts/"]');
+    var m = a && a.getAttribute('href').match(/(\/shorts\/|[?&]v=)([\w-]{11})/);
+    // Shorts outside channels and subscriptions are never shown, so they aren't checked.
+    if (!m || (m[1] === '/shorts/' && !(rules().shorts && isOwnList(location.pathname)))) return null;
+    return thumbnail(m[2], m[1] === '/shorts/');
+  }
+  function isBad(score, text) { return score >= HIDE || (score >= DOUBTFUL && suspicious(text)); }
+
+  function ask(wanted) {
+    if (!window.safinaThumbs || waiting >= AT_ONCE) return;
+    // Nearest to the screen first, so what the user looks at clears first.
+    wanted.forEach(function (w) {
+      var box = w.element ? w.element.getBoundingClientRect() : { top: 0, bottom: 0 };
+      w.distance = box.top > innerHeight ? box.top - innerHeight : box.bottom < 0 ? 400 - box.bottom : 0;
+    });
+    wanted.sort(function (a, b) { return a.distance - b.distance; });
+    wanted.some(function (w) {
+      if (scores.has(w.key) || asked.get(w.key) >= 3 || asked.get(w.key) < 0) return false;
+      // Negative while on its way.
+      asked.set(w.key, -1 - (asked.get(w.key) || 0));
+      waiting++;
+      window.safinaThumbs.postMessage(JSON.stringify({ key: w.key, url: w.url, short: w.short }));
+      return waiting >= AT_ONCE;
+    });
+  }
+  if (window.safinaThumbs) {
+    window.safinaThumbs.onmessage = function (e) {
+      var answer = JSON.parse(e.data);
+      waiting--;
+      asked.set(answer.key, -(asked.get(answer.key) || -1));
+      if (answer.score >= 0) scores.set(answer.key, answer.score);
+      schedule();
+    };
+  }
+
+  /* A search is judged by its first ten results together. */
+  var search = { address: null }, lastResults = '';
+  function judgeSearch() {
+    if (!/^\/results/.test(location.pathname)) { search = { address: null }; return false; }
+    if (search.address !== location.search) {
+      search = { address: location.search, opened: Date.now(), shown: 0, old: lastResults, decided: false, refused: false };
+    }
+    if (search.refused) return true;
+    var first = [], bad = 0, open = 0;
+    document.querySelectorAll(CARDS).forEach(function (card) {
+      var picture = first.length < 10 && !card.parentElement.closest(CARDS) && linkedThumbnail(card);
+      if (!picture) return;
+      first.push(picture.key);
+      if (card.matches('[data-safina-bad], [data-safina-explicit]')) bad++;
+      else if (!scores.has(picture.key)) open++;
+    });
+    var results = first.join();
+    // The previous search's results stay on the page until the new ones arrive.
+    if (!results || (results === search.old && Date.now() - search.opened < 4000)) return true;
+    lastResults = results;
+    search.shown = search.shown || Date.now();
+    if (bad >= 6) search.refused = true;
+    if ((first.length >= 10 && bad + open < 6) || Date.now() - search.shown > 3000) search.decided = true;
+    // Until six bad ones are impossible the pictures stay blurred, so results don't flicker away one by one.
+    return !search.decided;
+  }
+
+  function checkThumbnails() {
+    var wanted = [], badCards = new Set(), ok = [];
+    document.querySelectorAll('img[src*="//i"][src*=".ytimg.com/"], ytm-backstage-image-renderer img').forEach(function (img) {
+      var picture = thumbnailOf(img);
+      if (!picture) return;
+      var score = scores.get(picture.key), card = img.closest(CARDS);
+      while (card && card.parentElement.closest(CARDS)) card = card.parentElement.closest(CARDS);
+      if (score === undefined) {
+        img.removeAttribute('data-safina-ok');
+        picture.element = img;
+        wanted.push(picture);
+        wait(img, true);
+      } else if (isBad(score, card ? card.textContent : document.title)) {
+        img.removeAttribute('data-safina-ok');
+        wait(img, false);
+        if (card) badCards.add(card);
+      } else ok.push(img);
+    });
+    // Cards whose picture hasn't started loading are judged ahead of the user's scrolling.
+    document.querySelectorAll(CARDS).forEach(function (card) {
+      if (badCards.has(card) || card.parentElement.closest(CARDS)) return;
+      var picture = linkedThumbnail(card);
+      if (!picture) return;
+      if (!scores.has(picture.key)) { picture.element = card; wanted.push(picture); }
+      else if (isBad(scores.get(picture.key), card.textContent)) badCards.add(card);
+    });
+    document.querySelectorAll('[data-safina-bad]').forEach(function (card) {
+      if (!badCards.has(card)) card.removeAttribute('data-safina-bad');
+    });
+    badCards.forEach(function (card) { card.setAttribute('data-safina-bad', ''); });
+    var hold = judgeSearch();
+    ok.forEach(function (img) {
+      if (hold) { wait(img, true); return; }
+      if (!img.hasAttribute('data-safina-ok')) img.setAttribute('data-safina-ok', '');
+      wait(img, false);
+    });
+    // A preview that plays by itself in a list must not uncover a picture that is still being checked.
+    document.documentElement.classList.toggle('safina-checking', !current() && [].some.call(document.querySelectorAll('.safina-wait'), function (box) {
+      var r = box.getBoundingClientRect();
+      return r.width && r.bottom > 0 && r.top < innerHeight;
+    }));
+    var playing = current();
+    if (playing && !scores.has(playing.key)) wanted.push(playing);
+    if (!search.refused) ask(wanted);
+  }
+  function wait(img, on) {
+    var box = img.parentElement;
+    if (!box || box.classList.contains('safina-wait') === on) return;
+    if (on && getComputedStyle(box).position === 'static') box.style.position = 'relative';
+    box.classList.toggle('safina-wait', on);
+  }
+  function current() {
+    var id = location.pathname === '/watch' ? new URLSearchParams(location.search).get('v') : shortId(location.pathname);
+    return id && thumbnail(id, location.pathname !== '/watch');
+  }
+
   /** Why the open page must not be shown, or null. */
   function refusal() {
     var query = new URLSearchParams(location.search);
     if (/^\/results|\/search$/.test(location.pathname)) {
-      return explicit(query.get('search_query') || query.get('query'), true) ? 'No results found' : null;
+      return search.refused && /^\/results/.test(location.pathname) ||
+        explicit(query.get('search_query') || query.get('query'), true) ? 'No results found' : null;
     }
     var id = location.pathname === '/watch' ? query.get('v') : shortId(location.pathname);
     var video = id && (window.__safinaVideos || {})[id];
-    var bad = explicit(document.title);
+    var bad = explicit(document.title), picture = current();
+    if (picture && scores.has(picture.key)) bad = bad || isBad(scores.get(picture.key), document.title);
     if (video) {
       var hashtags = (video.description.match(/#[^\s#]+/g) || []);
       var marks = video.tags.concat(hashtags).filter(function (tag) { return explicit(tag); });
@@ -227,12 +368,22 @@
     document.querySelectorAll('video').forEach(function (v) { v.muted = true; if (!v.paused) v.pause(); });
   }
 
-  var queued = false;
-  function scan() { queued = false; hideExplicit(); guard(); }
-  // A frame callback runs before the new cards are drawn.
-  new MutationObserver(function () {
-    if (!queued) { queued = true; requestAnimationFrame(scan); }
-  }).observe(document.documentElement, { childList: true, characterData: true, subtree: true });
+  function scan() { hideExplicit(); checkThumbnails(); guard(); }
+  // New cards are handled before they are drawn; a busy page is then left alone for a moment.
+  var queued = false, last = 0;
+  function schedule() {
+    if (queued) return;
+    queued = true;
+    var run = function () { queued = false; last = performance.now(); scan(); };
+    if (performance.now() - last > 90) requestAnimationFrame(run); else setTimeout(run, 90);
+  }
+  new MutationObserver(function (changes) {
+    changes.forEach(function (change) {
+      // A reused picture element shows another video: blur it again at once.
+      if (change.type === 'attributes') change.target.removeAttribute('data-safina-ok');
+    });
+    schedule();
+  }).observe(document.documentElement, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ['src'] });
 
   /* ---------------- taps ---------------- */
 
@@ -266,7 +417,7 @@
     }
   }, true);
 
-  /* ---------------- video ads that got past noads.js: silenced and jumped to their end ---------------- */
+  /* ---------------- video ads that got past start.js: silenced and jumped to their end ---------------- */
 
   var inAd = false, wasMuted = false, speed = 1;
   function skipAd() {
@@ -302,8 +453,7 @@
     else if (!locked) locked = id;
     else if (locked !== id) location.replace('/shorts/' + locked);
     addIcons();
-    hideExplicit();
-    guard();
+    schedule();
     // The app keeps Restricted Mode on, so YouTube's switch for it would only mislead.
     if (path.indexOf('/select_site') === 0) {
       document.querySelectorAll('ytm-setting-boolean-renderer').forEach(function (row) {

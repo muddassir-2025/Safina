@@ -20,6 +20,8 @@
     ['try[- ]?ons?( \\w+){0,3} haul|tryonhaul\\w*|haul( \\w+){0,3} try[- ]?ons?|try[- ]?on (dress|skirt|leggings?|top|clothes|outfits?|clothing)\\w*', 'hijab\\w*|abaya\\w*|jilbab\\w*|modest\\w*|niqab\\w*|thob?e?s?|shoes?|sneakers?|watch(es)?|glasses|mens?|boys|kids|baby|kurta|jubba\\w*'],
     ['(see ?(through|thru)|transparent|sheer|mesh) (dress|top|clothes|clothing|outfit|haul|shirt|skirt|leggings?|try|saree|blouse)\\w*|wardrobe malfunctions?|oops moments?|cleavages?|(yoga pants|leggings?|mini ?skirt|short dress) (try|haul|challenge)'],
     ['hot (girls?|women|woman|babes?|chicks?|aunt(y|ies|i)|bhabhi|desi|danc\\w+|scenes?|romance|romantic|kiss\\w*|body|actress\\w*|yoga|maal|navel|saree|item)|hotgirls?|(desi|indian|sexy) bhabhi|(kiss(ing)?|bed ?room|bed|romantic|intimate|bathroom|shower) scenes?|making out|make ?out (session|scene)s?|navel (show|kiss|scene)s?|bath(ing)? (video )?girls?|girls? (bathing|undress\\w*|strip\\w*)|undress\\w*|seduc(e|es|ing|tive|tress)|semi ?nude|adult (video|film|movie|star|content|web ?series)s?|(18|21) ?\\+ (only|video|movie|web ?series|content|scenes?)s?|uncut web ?series|b ?grade movies?|ullu (web ?series|original|hot)\\w*'],
+    ['body ?con\\w*|backless|swim ?week|miami swim', 'chair|stool|bench|booster|hijab|modest'],
+    ['bhojpuri( \\w+){0,2} (songs?|video|gana|gaana|dance|hit)|भोजपुरी( \\S+){0,2} (सॉन्ग|गाना|गाने|वीडियो|गीत)', 'bhajan|bhakti|comedy|news|chhath|भजन|भक्ति|छठ|निर्गुण'],
     ['ch[uo]dai|chudi|nang[iae]|nangi ladki|randi|desi mms|viral mms|mms (video|leak\\w*)|leaked (video|mms|photos?)'],
     ['سكس\\w*|سکس|اباحي\\w*|إباحي\\w*|فحش فلم', ADVICE],
     ['عارية|عاريات|عري|لانجري|ملابس داخلية|بيكيني|مثيرة جنسيا|ننگی|ننگا|برہنہ'],
@@ -33,6 +35,11 @@
   // Alone these say nothing in a title, but nobody searches them for anything else here.
   var SEARCH_ONLY = whole('bras?|underwear|inner ?wear|breasts?|butts?|ass|hot video|hot song|girls? hot|kissing|desi girls?|sensual|try[- ]?on|18 ?\\+');
   var SEARCH_OK = whole('vs|v|brazil|argentina|cancer|feeding|milk|pump|chicken|exercise|workout|prophet|glasses|mens?|hijab|abaya|' + ADVICE);
+
+  // Fine alone; with a borderline picture they decide against it.
+  var SUSPICIOUS = whole('mini ?dress(es)?|mini ?skirts?|short (dress|skirt)(es|s)?|yoga pants|leggings?|squats?|glutes?|booty|blouses?( designs?)?|back neck|neck designs?|' +
+    'runway|fashion (show|week)|beach|pool( party)?|night out|night ?wear|night ?suits?|night(y|ies)|pajamas?|romantic|romance|official (music )?video|item songs?|hot|navel|' +
+    'saree (draping|lover|look)s?|crop tops?|outfits?|try[- ]?on|haul|body ?suits?|shape ?wear|corsets?|tight|dance|girls?|model(s|ing)?|fancam|cosplay|festival|photo ?shoot|gym girl|workout');
 
   var LOOKALIKES = { '0': 'o', '1': 'i', '3': 'e', '4': 'a', '5': 's', '@': 'a', '$': 's' };
   function plain(text) {
@@ -50,6 +57,7 @@
       .replace(/\s+/g, ' ').trim();
   }
 
+  window.__safinaSuspicious = function (text) { return SUSPICIOUS.test(plain(text)); };
   window.__safinaExplicit = function (text, isSearch) {
     var t = plain(text);
     if (!t) return false;
