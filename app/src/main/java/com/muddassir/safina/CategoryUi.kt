@@ -81,6 +81,7 @@ internal fun CategoryScreen(
     token: String?,
     admin: AdminContentState?,
     actions: SubCardActions?,
+    home: HomeChoices,
     onBack: () -> Unit,
     onOpenDocument: (DisplayDoc) -> Unit,
     onOpenPassage: (StoredPassage) -> Unit
@@ -167,7 +168,11 @@ internal fun CategoryScreen(
                                 doc = doc,
                                 bookmarked = doc.id in docBookmarks,
                                 onToggleBookmark = { toggle(doc) },
-                                menu = actions?.let { { SubCardMenu(doc, it) } },
+                                menu = {
+                                    val pin = homeMenuEntry(home, pageCard(doc.id))
+                                    if (actions != null) SubCardMenu(doc, actions, pin)
+                                    else MoreMenu("More for ${doc.title}", listOf(pin))
+                                },
                                 // A filtered list hides pages, so its positions aren't the real ones.
                                 modifier = draggableCard(
                                     reorder, doc.id, ids, enabled = actions != null && needle.isEmpty()
@@ -409,11 +414,12 @@ internal fun SubCardRow(
 }
 
 @Composable
-private fun SubCardMenu(doc: DisplayDoc, actions: SubCardActions) {
+private fun SubCardMenu(doc: DisplayDoc, actions: SubCardActions, pin: Pair<String, () -> Unit>) {
     var confirmDelete by remember { mutableStateOf(false) }
     MoreMenu(
         "Manage ${doc.title}",
         listOf(
+            pin,
             "Edit" to { actions.onEdit(doc) },
             "Replace with file" to { actions.onReplace(doc) },
             "Move to category" to { actions.onMoveTo(doc) },

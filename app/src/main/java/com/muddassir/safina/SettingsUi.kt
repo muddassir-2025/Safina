@@ -152,8 +152,8 @@ fun SettingsScreen(
                     Divider()
                     SettingsActionRow(
                         title = "Home screen",
-                        subtitle = "Choose which cards are on Home",
-                        action = "Choose",
+                        subtitle = "Arrange or remove the cards on Home",
+                        action = "Edit",
                         onClick = onChooseHomeCards
                     )
                     Divider()

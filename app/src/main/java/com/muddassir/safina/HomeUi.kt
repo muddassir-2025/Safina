@@ -155,9 +155,10 @@ private fun HomeDestination(card: HomeCard, onClick: () -> Unit) {
 @Composable
 internal fun HomeScreen(
     quranState: QuranHubState,
-    cards: List<HomeCard>,
-    /** Whether the user keeps a card here. */
-    shows: (String) -> Boolean,
+    /** Keys of the cards to show. */
+    order: List<String>,
+    /** The categories and pages among them. */
+    cards: Map<String, HomeCard>,
     onChooseCards: () -> Unit,
     recentZikr: Zikr?,
     recentCount: Int,
@@ -228,105 +229,122 @@ internal fun HomeScreen(
                 .padding(top = 12.dp, bottom = LocalBottomBarSpace.current + 16.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            if (shows(QURAN_CARD)) HomeDestination(quranCard) { onOpenQuran() }
-            cards.forEach { card -> HomeDestination(card) { onOpenCard(card) } }
-            if (shows(REPOSITORY_CARD)) HomeDestination(
-                HomeCard("Public Repository", REPOSITORY_TEXT, icon = REPOSITORY_ICON, accent = REPOSITORY_ACCENT)
-            ) { onOpenRepository() }
-            if (shows(DIARY_CARD)) HomeDestination(
-                HomeCard("Daily Diary", DIARY_TEXT, icon = DIARY_ICON, accent = DIARY_ACCENT)
-            ) { onOpenDiary() }
-            if (shows(DHIKR_CARD)) { if (recentZikr != null) {
-                val progress = if (recentZikr.target <= 0) 0f
-                else (recentCount.toFloat() / recentZikr.target).coerceIn(0f, 1f)
-                Box(
-                    Modifier
-                        .fillMaxWidth()
-                        .height(180.dp)
-                        .clip(RoundedCornerShape(28.dp))
-                        .border(1.dp, glassRim(), RoundedCornerShape(28.dp))
-                        .clickable { onOpenZikr(recentZikr) }
-                ) {
-                    SceneThumb(
-                        sceneId = recentZikr.sceneId,
-                        version = thumbVersion,
-                        modifier = Modifier.fillMaxSize(),
-                        corner = 28.dp
-                    )
-                    Box(
-                        Modifier
-                            .fillMaxSize()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        Color(0xFF0A0F0B).copy(alpha = 0.30f),
-                                        Color(0xFF0A0F0B).copy(alpha = 0.48f),
-                                        Color(0xFF0A0F0B).copy(alpha = 0.66f)
-                                    )
-                                )
-                            )
-                    )
-                    Column(
-                        Modifier
-                            .fillMaxSize()
-                            .padding(horizontal = 22.dp, vertical = 16.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Text(
-                            sceneTitle(recentZikr.sceneId, uploaded).uppercase(),
-                            fontSize = 9.sp,
-                            color = Color(0xFFFDFBF3).copy(alpha = 0.76f),
-                            letterSpacing = 2.sp,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            recentZikr.arabic,
-                            fontSize = 27.sp,
-                            lineHeight = 36.sp,
-                            color = Color(0xFFFDFBF3),
-                            textAlign = TextAlign.Center,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            recentZikr.translation,
-                            fontSize = 11.sp,
-                            color = Color(0xFFFDFBF3).copy(alpha = 0.84f),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Spacer(Modifier.height(12.dp))
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            MiniProgress(
-                                progress = progress,
-                                tint = Color(0xFFFDFBF3).copy(alpha = 0.9f),
-                                modifier = Modifier.width(96.dp).height(3.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Text(
-                                if (progress >= 1f) "$recentCount" else "$recentCount / ${recentZikr.target}",
-                                fontSize = 10.5.sp,
-                                color = Color(0xFFFDFBF3).copy(alpha = 0.92f),
-                                fontWeight = FontWeight.Medium
-                            )
-                        }
-                    }
+            order.forEach { key ->
+                when (key) {
+                    QURAN_CARD -> HomeDestination(quranCard) { onOpenQuran() }
+                    REPOSITORY_CARD -> HomeDestination(
+                        HomeCard("Public Repository", REPOSITORY_TEXT, icon = REPOSITORY_ICON, accent = REPOSITORY_ACCENT)
+                    ) { onOpenRepository() }
+                    DIARY_CARD -> HomeDestination(
+                        HomeCard("Daily Diary", DIARY_TEXT, icon = DIARY_ICON, accent = DIARY_ACCENT)
+                    ) { onOpenDiary() }
+                    DHIKR_CARD -> DhikrCard(recentZikr, recentCount, uploaded, thumbVersion, onOpenZikr, onOpenDhikr)
+                    else -> cards[key]?.let { card -> HomeDestination(card) { onOpenCard(card) } }
                 }
-            } else {
-                HomeDestination(
-                    HomeCard("Dhikr", "Open the Dhikr tab to choose your first dhikr.")
-                ) { onOpenDhikr() }
-            } }
+            }
             TextButton(onClick = onChooseCards, modifier = Modifier.align(Alignment.CenterHorizontally)) {
                 Icon(Icons.Filled.Tune, contentDescription = null, tint = SafinaMuted, modifier = Modifier.size(18.dp))
                 Spacer(Modifier.width(8.dp))
-                Text("Choose cards", fontSize = 14.sp, color = SafinaMuted, fontWeight = FontWeight.Medium)
+                Text("Edit Home", fontSize = 14.sp, color = SafinaMuted, fontWeight = FontWeight.Medium)
             }
         }
+    }
+}
+
+/** The dhikr used last, over its scene. */
+@Composable
+private fun DhikrCard(
+    recentZikr: Zikr?,
+    recentCount: Int,
+    uploaded: List<HtmlSceneMeta>,
+    thumbVersion: Int,
+    onOpenZikr: (Zikr) -> Unit,
+    onOpenDhikr: () -> Unit
+) {
+    if (recentZikr != null) {
+        val progress = if (recentZikr.target <= 0) 0f
+        else (recentCount.toFloat() / recentZikr.target).coerceIn(0f, 1f)
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(180.dp)
+                .clip(RoundedCornerShape(28.dp))
+                .border(1.dp, glassRim(), RoundedCornerShape(28.dp))
+                .clickable { onOpenZikr(recentZikr) }
+        ) {
+            SceneThumb(
+                sceneId = recentZikr.sceneId,
+                version = thumbVersion,
+                modifier = Modifier.fillMaxSize(),
+                corner = 28.dp
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(
+                                Color(0xFF0A0F0B).copy(alpha = 0.30f),
+                                Color(0xFF0A0F0B).copy(alpha = 0.48f),
+                                Color(0xFF0A0F0B).copy(alpha = 0.66f)
+                            )
+                        )
+                    )
+            )
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 22.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center
+            ) {
+                Text(
+                    sceneTitle(recentZikr.sceneId, uploaded).uppercase(),
+                    fontSize = 9.sp,
+                    color = Color(0xFFFDFBF3).copy(alpha = 0.76f),
+                    letterSpacing = 2.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(8.dp))
+                Text(
+                    recentZikr.arabic,
+                    fontSize = 27.sp,
+                    lineHeight = 36.sp,
+                    color = Color(0xFFFDFBF3),
+                    textAlign = TextAlign.Center,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    recentZikr.translation,
+                    fontSize = 11.sp,
+                    color = Color(0xFFFDFBF3).copy(alpha = 0.84f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(12.dp))
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    MiniProgress(
+                        progress = progress,
+                        tint = Color(0xFFFDFBF3).copy(alpha = 0.9f),
+                        modifier = Modifier.width(96.dp).height(3.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Text(
+                        if (progress >= 1f) "$recentCount" else "$recentCount / ${recentZikr.target}",
+                        fontSize = 10.5.sp,
+                        color = Color(0xFFFDFBF3).copy(alpha = 0.92f),
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+    } else {
+        HomeDestination(
+            HomeCard("Dhikr", "Open the Dhikr tab to choose your first dhikr.")
+        ) { onOpenDhikr() }
     }
 }

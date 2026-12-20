@@ -137,6 +137,7 @@ internal fun ReadHost(
     onOpenDiary: () -> Unit,
     /** Kept outside, so coming back from a page that isn't in Read finds the same place. */
     libraryState: LazyListState,
+    home: HomeChoices,
     request: ReadRequest?,
     onRequestHandled: () -> Unit,
     onReturn: () -> Unit,
@@ -234,6 +235,7 @@ internal fun ReadHost(
                     onOpenRepository = onOpenRepository,
                     onOpenDiary = onOpenDiary,
                     listState = libraryState,
+                    home = home,
                     onOpenCategory = { route = ReadRoute.Category(it.slug) }
                 )
 
@@ -254,6 +256,7 @@ internal fun ReadHost(
                         onMoveTo = { movingDoc = it },
                         onDelete = { admin.deleteDocument(collection.id, it.id) }
                     ),
+                    home = home,
                     onBack = { leave(null) },
                     onOpenDocument = { route = ReadRoute.Reader(collection.slug, it.id, it.title, null, current) },
                     onOpenPassage = {
@@ -337,6 +340,7 @@ private fun LibraryScreen(
     onOpenRepository: () -> Unit,
     onOpenDiary: () -> Unit,
     listState: LazyListState,
+    home: HomeChoices,
     onOpenCategory: (DisplayCollection) -> Unit
 ) {
     var creating by remember { mutableStateOf(false) }
@@ -382,7 +386,7 @@ private fun LibraryScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            item(key = "quran") { CategoryCard("Quran", "The Noble Quran", "", "", onClick = onOpenQuran) }
+            item(key = "quran") { CategoryCard("Quran", "The Noble Quran", "", "", listOf(homeMenuEntry(home, QURAN_CARD, byDefault = true)), onClick = onOpenQuran) }
             items(reorder.arrange(shown) { it.id }, key = { it.id }) { collection ->
                 Column(
                     draggableCard(reorder, collection.id, ids, enabled = canEdit) { from, to ->
@@ -400,9 +404,12 @@ private fun LibraryScreen(
                         },
                         collection.icon,
                         collection.accent,
-                        onClick = { onOpenCategory(collection) },
-                        onEdit = if (canEdit) ({ editing = collection }) else null,
-                        onDelete = if (canEdit && !collection.isSystem) ({ deleting = collection }) else null
+                        menu = listOfNotNull(
+                            homeMenuEntry(home, categoryCard(collection.slug), collection.showOnHome),
+                            ("Edit" to { editing = collection }).takeIf { canEdit },
+                            ("Delete" to { deleting = collection }).takeIf { canEdit && !collection.isSystem }
+                        ),
+                        onClick = { onOpenCategory(collection) }
                     )
                     if (canEdit) {
                         if (!collection.showOnRead) {
@@ -417,9 +424,9 @@ private fun LibraryScreen(
                 }
             }
             item(key = "repository") {
-                CategoryCard("Public Repository", REPOSITORY_TEXT, REPOSITORY_ICON, REPOSITORY_ACCENT, onClick = onOpenRepository)
+                CategoryCard("Public Repository", REPOSITORY_TEXT, REPOSITORY_ICON, REPOSITORY_ACCENT, listOf(homeMenuEntry(home, REPOSITORY_CARD)), onClick = onOpenRepository)
             }
-            item(key = "diary") { CategoryCard("Daily Diary", DIARY_TEXT, DIARY_ICON, DIARY_ACCENT, onClick = onOpenDiary) }
+            item(key = "diary") { CategoryCard("Daily Diary", DIARY_TEXT, DIARY_ICON, DIARY_ACCENT, listOf(homeMenuEntry(home, DIARY_CARD)), onClick = onOpenDiary) }
         }
     }
 
@@ -460,9 +467,8 @@ private fun CategoryCard(
     subtitle: String,
     icon: String,
     accent: String,
-    onClick: () -> Unit,
-    onEdit: (() -> Unit)? = null,
-    onDelete: (() -> Unit)? = null
+    menu: List<Pair<String, () -> Unit>>,
+    onClick: () -> Unit
 ) {
     Row(
         Modifier
@@ -470,7 +476,7 @@ private fun CategoryCard(
             .height(180.dp)
             .glass(RoundedCornerShape(28.dp))
             .clickable(onClick = onClick)
-            .padding(start = 24.dp, end = if (onEdit != null) 12.dp else 24.dp, top = 18.dp, bottom = 18.dp),
+            .padding(start = 24.dp, end = 12.dp, top = 18.dp, bottom = 18.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Column(Modifier.weight(1f)) {
@@ -498,25 +504,8 @@ private fun CategoryCard(
             }
         }
         CategoryBadge(icon, accent, 56)
-        if (onEdit != null) {
-            Spacer(Modifier.width(8.dp))
-            var open by remember { mutableStateOf(false) }
-            Box {
-                IconButton(onClick = { open = true }) {
-                    Icon(Icons.Filled.MoreVert, contentDescription = "Manage $title", tint = SafinaInk)
-                }
-                DropdownMenu(expanded = open, onDismissRequest = { open = false }, containerColor = SafinaSurface) {
-                    DropdownMenuItem(
-                        text = { Text("Edit", fontSize = 13.5.sp) },
-                        onClick = { open = false; onEdit() }
-                    )
-                    if (onDelete != null) DropdownMenuItem(
-                        text = { Text("Delete", fontSize = 13.5.sp, color = Color(0xFFB06A5C)) },
-                        onClick = { open = false; onDelete() }
-                    )
-                }
-            }
-        }
+        Spacer(Modifier.width(8.dp))
+        MoreMenu("More for $title", menu)
     }
 }
 

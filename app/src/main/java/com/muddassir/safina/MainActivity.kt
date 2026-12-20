@@ -1,5 +1,6 @@
 package com.muddassir.safina
 
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
@@ -136,7 +137,7 @@ fun ZikrApp() {
     var indexed by remember { mutableStateOf(false) }
     /** The passage each Home card shows, and the library version it was picked from. */
     var homePicks by remember { mutableStateOf<Pair<Int, Map<String, StoredPassage>>>(0 to emptyMap()) }
-    var homeCards by remember { mutableStateOf<List<HomeCard>>(emptyList()) }
+    var homeCards by remember { mutableStateOf<Map<String, HomeCard>>(emptyMap()) }
 
     fun syncContent() {
         if (syncing || !indexed) return
@@ -163,13 +164,23 @@ fun ZikrApp() {
     LaunchedEffect(tree, currentTab, indexed, homeChoices.chosen) {
         val library = tree ?: return@LaunchedEffect
         if (currentTab != AppTab.Home) return@LaunchedEffect
-        val shown = library.collections.filter { homeChoices.shows(categoryCard(it.slug), it.showOnHome) }.map { it.display() }
+        val onHome = homeEntries(library, homeChoices.chosen, emptyList()).map { it.key }.toSet()
+        val shown = library.collections.filter { categoryCard(it.slug) in onHome }.map { it.display() }
         val kept = homePicks.second.takeIf { homePicks.first == library.version }.orEmpty()
         val picks = buildMap {
             shown.forEach { c -> (kept[c.slug] ?: contentRepo.randomPassage(c.slug))?.let { put(c.slug, it) } }
         }
         homePicks = library.version to picks
-        homeCards = shown.map { homeCard(it, picks[it.slug], contentRepo.lastRead(it.slug)) }
+        val categories = shown.associate { categoryCard(it.slug) to homeCard(it, picks[it.slug], contentRepo.lastRead(it.slug)) }
+        val pages = library.collections.flatMap { collection ->
+            collection.categories.flatMap { it.documents }.filter { pageCard(it.id) in onHome }.map { doc ->
+                pageCard(doc.id) to HomeCard(
+                    collection.title, doc.title, shorten(doc.excerpt), collection.icon, collection.accent,
+                    ReadRequest.Page(collection.slug, doc.id)
+                )
+            }
+        }
+        homeCards = categories + pages
     }
     LaunchedEffect(currentTab) {
         if (currentTab == AppTab.Read) syncContent()
@@ -456,8 +467,10 @@ fun ZikrApp() {
                             AppTab.Home -> AppBackdrop {
                                 HomeScreen(
                                     quranState = quranState,
+                                    order = remember(tree, homeChoices.chosen, homeChoices.order) {
+                                        homeEntries(tree, homeChoices.chosen, homeChoices.order).map { it.key }
+                                    },
                                     cards = homeCards,
-                                    shows = { key -> homeChoices.shows(key, homeOptions(null).first { it.key == key }.byDefault) },
                                     onChooseCards = { homeCardsOpen = true },
                                     recentZikr = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } },
                                     recentCount = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } }?.let { counts[it.id] ?: it.count } ?: 0,
@@ -493,6 +506,7 @@ fun ZikrApp() {
                                 onOpenRepository = { screen = AppScreen.Repository },
                                 onOpenDiary = { screen = AppScreen.Diary },
                                 libraryState = libraryState,
+                                home = homeChoices,
                                 request = readRequest,
                                 onRequestHandled = { readRequest = null },
                                 onReturn = {
@@ -697,6 +711,18 @@ fun ZikrApp() {
             )
         }
 
+        if (homeCardsOpen) FullPage {
+            HomeCardsScreen(
+                tree, homeChoices,
+                onOpenRead = {
+                    homeCardsOpen = false
+                    readReturnTab = null
+                    currentTab = AppTab.Read
+                },
+                onClose = { homeCardsOpen = false }
+            )
+        }
+
         if (profileOpen) {
             ProfileSheet(
                 profile = CloudSession.profile,
@@ -745,10 +771,6 @@ fun ZikrApp() {
             )
         }
 
-        if (homeCardsOpen) {
-            HomeCardsSheet(homeOptions(tree), homeChoices, onDismiss = { homeCardsOpen = false })
-        }
-
         if (settingsOpen) {
             SettingsScreen(
                 quranState = quranState,
@@ -770,7 +792,10 @@ fun ZikrApp() {
                     com.muddassir.safina.quran.widget.QuranReminderWidgetProvider
                         .refreshAllWidgets(context)
                 },
-                onChooseHomeCards = { homeCardsOpen = true },
+                onChooseHomeCards = {
+                    settingsOpen = false
+                    homeCardsOpen = true
+                },
                 developerMode = devModePref,
                 onToggleDeveloperMode = {
                     devModePref = !devModePref
@@ -803,7 +828,8 @@ private fun FullPage(content: @Composable () -> Unit) {
     val typing = WindowInsets.ime.getBottom(LocalDensity.current) > 0
     val bottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     CompositionLocalProvider(LocalBottomBarSpace provides if (typing) 0.dp else bottom) {
-        AppBackdrop { content() }
+        // Takes every touch, so none reaches a screen underneath.
+        AppBackdrop(Modifier.pointerInput(Unit) {}) { content() }
     }
 }
 
