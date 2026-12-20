@@ -13,7 +13,8 @@ val keystoreProps = Properties().apply {
     if (f.exists()) f.inputStream().use { load(it) }
 }
 
-// Backend deployed on Neon (Function `api`, production branch).
+// Production Neon Function API. Override for local/device development with
+// -Psafina.apiBaseUrl=http://10.0.2.2:8080.
 // Local dev: -Psafina.apiBaseUrl=http://10.0.2.2:8080
 val safinaApiBaseUrl = (project.findProperty("safina.apiBaseUrl") as String?)
     ?: "https://br-quiet-dew-a1bz1a6p-api.compute.c-1.ap-southeast-1.aws.neon.tech"

@@ -97,16 +97,6 @@ fun DhikrScreen(
                     Icon(Icons.Filled.Add, contentDescription = "New dhikr", tint = SafinaInk.copy(alpha = 0.9f))
                 }
             }
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                DhikrPill("Scene Studio", onClick = onOpenStudio, modifier = Modifier.weight(1f))
-                DhikrPill("Upload HTML", onClick = onUpload, modifier = Modifier.weight(1f))
-                DhikrPill("New Dhikr", primary = true, onClick = onNew, modifier = Modifier.weight(1f))
-            }
             if (searching) {
                 Box(
                     Modifier
@@ -158,8 +148,6 @@ fun DhikrScreen(
                         Text("No dhikr yet", fontSize = 18.sp, color = SafinaInk)
                         Spacer(Modifier.height(6.dp))
                         Text("Create your first dhikr card to begin.", fontSize = 12.sp, color = SafinaMuted)
-                        Spacer(Modifier.height(14.dp))
-                        DhikrPill("New Dhikr", primary = true, onClick = onNew)
                     }
                 }
             } else if (visible.isEmpty()) {

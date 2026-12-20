@@ -5,7 +5,7 @@ services:
     plan: free
     # Match the Neon project's ap-southeast-1 region to keep DB round trips short.
     region: singapore
-    buildCommand: npm ci && npm run build
+    buildCommand: npm ci && npm run build && node dist/db/migrate.js
     startCommand: npm start
     healthCheckPath: /health
     autoDeploy: true

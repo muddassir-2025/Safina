@@ -32,6 +32,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
@@ -81,7 +83,8 @@ data class DisplayDoc(
     val categoryId: String,
     val categoryTitle: String,
     val collectionId: String,
-    val collectionTitle: String
+    val collectionTitle: String,
+    val entryCount: Int = 0
 )
 
 data class DisplayCategory(
@@ -118,7 +121,7 @@ fun displayCollectionsFromTree(tree: ContentTree?): List<DisplayCollection> {
                     cat.documents.map { d ->
                         DisplayDoc(
                             d.id, d.title, d.excerpt, d.sortOrder,
-                            cat.id, cat.title, c.id, c.title
+                            cat.id, cat.title, c.id, c.title, d.entryCount
                         )
                     }
                 )
@@ -562,6 +565,14 @@ private sealed interface ReadRoute {
     data class Categories(val collectionId: String) : ReadRoute
     data class Documents(val collectionId: String, val categoryId: String) : ReadRoute
     data class Reader(val docId: String, val title: String, val collectionId: String, val categoryId: String) : ReadRoute
+    data class HadithDetail(
+        val collectionId: String,
+        val categoryId: String,
+        val docId: String,
+        val chapterTitle: String,
+        val hadithNumber: Int,
+        val fromBrowse: Boolean
+    ) : ReadRoute
     data class EditorDoc(val collectionId: String, val categoryId: String, val docId: String?) : ReadRoute
 }
 
@@ -603,6 +614,21 @@ fun ReadHost(
     // Home / Read card deep link into a collection.
     LaunchedEffect(initialCollectionSlug, tree, admin.working, manageMode) {
         val slug = initialCollectionSlug ?: return@LaunchedEffect
+        if (slug == "hadith:random") {
+            val entry = withContext(Dispatchers.IO) { repo.randomLocalHadith(BundledHadith.COLLECTION_SLUG) }
+            if (entry != null) {
+                route = ReadRoute.HadithDetail(
+                    collectionId = "system:hadith",
+                    categoryId = entry.categoryId,
+                    docId = entry.docId,
+                    chapterTitle = entry.chapterTitle,
+                    hadithNumber = entry.number,
+                    fromBrowse = true
+                )
+                onInitialHandled()
+                return@LaunchedEffect
+            }
+        }
         val collections = if (manageMode && admin.working != null) {
             displayCollectionsFromDraft(admin.working)
         } else {
@@ -672,14 +698,50 @@ fun ReadHost(
                         LaunchedEffect(collection.id, current.collectionId) {
                             if (collection.id != current.collectionId) route = ReadRoute.Categories(collection.id)
                         }
-                        CategoriesScreen(
-                            collection = collection,
-                            developerMode = manageMode,
-                            admin = admin,
-                            onBack = { route = ReadRoute.Library },
-                            onOpenCategory = { catId -> route = ReadRoute.Documents(collection.id, catId) },
-                            onUpload = { catId -> startUpload(collection.id, catId) }
-                        )
+                        if ((collection.slug == BundledHadith.COLLECTION_SLUG || collection.slug == "learn_islam") && !manageMode) {
+                            HadithBrowseScreen(
+                                collection = collection,
+                                isHadith = collection.slug == BundledHadith.COLLECTION_SLUG,
+                                repo = repo,
+                                token = token,
+                                onBack = { route = ReadRoute.Library },
+                                onOpenChapter = { catId ->
+                                    val category = collection.categories.firstOrNull { it.id == catId }
+                                    val doc = category?.documents?.firstOrNull()
+                                    if (category != null && doc != null) {
+                                        route = ReadRoute.Reader(doc.id, doc.title, collection.id, category.id)
+                                    }
+                                },
+                                onOpenHadith = { docId, categoryId, chapterTitle, number ->
+                                    route = ReadRoute.HadithDetail(
+                                        collectionId = collection.id,
+                                        categoryId = categoryId,
+                                        docId = docId,
+                                        chapterTitle = chapterTitle,
+                                        hadithNumber = number,
+                                        fromBrowse = true
+                                    )
+                                }
+                            )
+                        } else {
+                            CategoriesScreen(
+                                collection = collection,
+                                developerMode = manageMode,
+                                admin = admin,
+                                onBack = { route = ReadRoute.Library },
+                                onOpenCategory = { catId ->
+                                     val category = collection.categories.firstOrNull { it.id == catId }
+                                     val doc = category?.documents?.firstOrNull()
+                                     if (!manageMode && (collection.slug == BundledHadith.COLLECTION_SLUG || collection.slug == "learn_islam") && category != null && doc != null) {
+                                         route = ReadRoute.Reader(doc.id, doc.title, collection.id, category.id)
+                                     } else {
+                                         route = ReadRoute.Documents(collection.id, catId)
+                                     }
+                                 },
+                                onUpload = { catId -> startUpload(collection.id, catId) },
+                                onAddDocument = { catId -> route = ReadRoute.EditorDoc(collection.id, catId, null) }
+                            )
+                        }
                     }
                 }
 
@@ -708,6 +770,16 @@ fun ReadHost(
                             onOpenDocument = { doc ->
                                 route = ReadRoute.Reader(doc.id, doc.title, collection.id, category.id)
                             },
+                            onOpenHadith = { docId, number ->
+                                route = ReadRoute.HadithDetail(
+                                    collectionId = collection.id,
+                                    categoryId = category.id,
+                                    docId = docId,
+                                    chapterTitle = category.title,
+                                    hadithNumber = number,
+                                    fromBrowse = false
+                                )
+                            },
                             onEditDocument = { doc ->
                                 route = ReadRoute.EditorDoc(collection.id, category.id, doc.id)
                             },
@@ -729,10 +801,44 @@ fun ReadHost(
                         initialTitle = draftDoc?.title ?: current.title,
                         repo = repo,
                         token = token,
-                        onBack = { route = ReadRoute.Documents(current.collectionId, current.categoryId) },
+                        onBack = {
+                            val slug = routeCollection?.slug
+                            route = if (slug == BundledHadith.COLLECTION_SLUG || slug == "learn_islam") {
+                                ReadRoute.Categories(current.collectionId)
+                            } else {
+                                ReadRoute.Documents(current.collectionId, current.categoryId)
+                            }
+                        },
                         initialContent = if (manageMode && admin.working != null) draftDoc?.content else null,
                         draftCategoryTitle = routeCollection?.categories?.firstOrNull { it.id == current.categoryId }?.title ?: "",
                         draftCollectionTitle = routeCollection?.title ?: ""
+                    )
+                }
+
+                is ReadRoute.HadithDetail -> {
+                    val chapterTitle = collections.findForRoute(current.collectionId)
+                        ?.categories?.firstOrNull { it.id == current.categoryId }?.title
+                        ?: current.chapterTitle
+                    HadithDetailScreen(
+                        docId = current.docId,
+                        chapterTitle = chapterTitle,
+                        hadithNumber = current.hadithNumber,
+                        repo = repo,
+                        token = token,
+                        onBack = {
+                            route = if (current.fromBrowse) ReadRoute.Categories(current.collectionId)
+                            else ReadRoute.Documents(current.collectionId, current.categoryId)
+                        },
+                        onOpenHadith = { nextDocId, nextNumber, nextCategoryId, nextChapterTitle ->
+                            route = ReadRoute.HadithDetail(
+                                collectionId = current.collectionId,
+                                categoryId = nextCategoryId.ifBlank { current.categoryId },
+                                docId = nextDocId,
+                                chapterTitle = nextChapterTitle,
+                                hadithNumber = nextNumber,
+                                fromBrowse = true
+                            )
+                        },
                     )
                 }
 
@@ -1215,7 +1321,8 @@ private fun CategoriesScreen(
     admin: AdminContentState,
     onBack: () -> Unit,
     onOpenCategory: (String) -> Unit,
-    onUpload: (categoryId: String) -> Unit
+    onUpload: (categoryId: String) -> Unit,
+    onAddDocument: (categoryId: String) -> Unit
 ) {
     var query by remember { mutableStateOf("") }
     var newCategoryOpen by remember { mutableStateOf(false) }
@@ -1309,6 +1416,7 @@ private fun CategoriesScreen(
                             ) {
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     AdminActionButton("Upload .md", onClick = { onUpload(category.id) }, modifier = Modifier.weight(1f))
+                                    AdminActionButton("Add empty", onClick = { onAddDocument(category.id) }, modifier = Modifier.weight(1f))
                                     AdminActionButton("Edit", onClick = { editCategory = category }, modifier = Modifier.weight(1f))
                                 }
                                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1369,6 +1477,381 @@ private fun CategoriesScreen(
 }
 
 /* ------------------------------------------------------------------ */
+/* Hadith browse: small chapter cards + global search/bookmarks        */
+/* ------------------------------------------------------------------ */
+
+private enum class HadithBrowseTab(val label: String) {
+    CHAPTERS("Chapters"),
+    BOOKMARKS("Bookmarks"),
+    SEARCH("Search")
+}
+
+private fun HadithCatalogItem.matches(query: String): Boolean =
+    chapterTitle.contains(query, ignoreCase = true) ||
+        "Hadith $number".contains(query, ignoreCase = true) ||
+        excerpt.contains(query, ignoreCase = true) ||
+        plainText.contains(query, ignoreCase = true)
+
+@Composable
+private fun HadithBrowseScreen(
+    collection: DisplayCollection,
+    isHadith: Boolean,
+    repo: ContentRepository,
+    token: String?,
+    onBack: () -> Unit,
+    onOpenChapter: (String) -> Unit,
+    onOpenHadith: (docId: String, categoryId: String, chapterTitle: String, number: Int) -> Unit
+) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var tab by remember { mutableStateOf(HadithBrowseTab.CHAPTERS) }
+    var query by remember { mutableStateOf("") }
+    var catalog by remember { mutableStateOf<List<HadithCatalogItem>?>(null) }
+    var loading by remember { mutableStateOf(false) }
+    var bookmarksRefresh by remember { mutableIntStateOf(0) }
+    BackHandler { onBack() }
+
+    LaunchedEffect(collection.id, collection.categories, tab) {
+        if (tab == HadithBrowseTab.CHAPTERS) {
+            loading = false
+            return@LaunchedEffect
+        }
+        loading = true
+        catalog = withContext(Dispatchers.IO) { loadHadithCatalog(collection, repo, token) }
+        loading = false
+    }
+
+    val needle = query.trim()
+    val chapters = remember(collection.categories, needle) {
+        if (needle.isEmpty()) collection.categories
+        else collection.categories.filter {
+            it.title.contains(needle, ignoreCase = true) ||
+                it.description.contains(needle, ignoreCase = true)
+        }
+    }
+    val counts = remember(catalog, collection.categories) {
+        val metadataCounts: Map<String, Int> = collection.categories.associate { category: DisplayCategory ->
+            category.id to category.documents.sumOf { doc: DisplayDoc -> doc.entryCount }
+        }
+        if (metadataCounts.values.any { it > 0 }) metadataCounts
+        else catalog?.groupingBy { it.categoryId }?.eachCount() ?: emptyMap()
+    }
+    val bookmarkedItems = remember(catalog, bookmarksRefresh, needle) {
+        (catalog ?: emptyList())
+            .filter { repo.isHadithBookmarked(it.docId, it.number) }
+            .filter { needle.isEmpty() || it.matches(needle) }
+    }
+    val searchItems = remember(catalog, needle) {
+        if (needle.isEmpty()) emptyList()
+        else (catalog ?: emptyList()).filter { it.matches(needle) }
+    }
+
+    Column(Modifier.fillMaxSize()) {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(start = 4.dp, end = 14.dp, top = 12.dp, bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            IconButton(onClick = onBack) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = SafinaInk)
+            }
+            Row(
+                Modifier.weight(1f),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HadithBrowseTab.entries.forEach { t ->
+                    val active = t == tab
+                    Box(
+                        Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(50))
+                            .background(if (active) SafinaAccent.copy(alpha = 0.16f) else SafinaField)
+                            .border(1.dp, if (active) SafinaAccent.copy(alpha = 0.45f) else SafinaBorder, RoundedCornerShape(50))
+                            .clickable {
+                                tab = t
+                                query = ""
+                            }
+                            .padding(vertical = 9.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            t.label,
+                            fontSize = 12.sp,
+                            color = if (active) SafinaAccent else SafinaMuted,
+                            fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+        }
+
+        Column(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) {
+            SearchInput(
+                query = query,
+                placeholder = when (tab) {
+                    HadithBrowseTab.CHAPTERS -> "Search chapters"
+                    HadithBrowseTab.BOOKMARKS -> "Filter bookmarks"
+                    HadithBrowseTab.SEARCH -> "Search all Ahadith"
+                },
+                onQuery = { query = it }
+            )
+        }
+
+        SmalledInfoLine(
+            when (tab) {
+                HadithBrowseTab.CHAPTERS -> "${chapters.size} chapter${if (chapters.size == 1) "" else "s"}"
+                HadithBrowseTab.BOOKMARKS -> when {
+                    loading -> "Loading Ahadith…"
+                    bookmarkedItems.isEmpty() && needle.isEmpty() -> "No bookmarked Ahadith yet. Tap Bookmark in a Hadith to save it here."
+                    bookmarkedItems.isEmpty() -> "No bookmarks match"
+                    else -> "${bookmarkedItems.size} bookmarked Hadith${if (bookmarkedItems.size == 1) "" else "s"}"
+                }
+                HadithBrowseTab.SEARCH -> when {
+                    loading -> "Loading Ahadith…"
+                    needle.isEmpty() -> "Type above to search all Ahadith"
+                    searchItems.isEmpty() -> "No results found"
+                    else -> "${searchItems.size} result${if (searchItems.size == 1) "" else "s"}"
+                }
+            }
+        )
+
+        when (tab) {
+            HadithBrowseTab.CHAPTERS -> {
+                if (chapters.isEmpty()) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No chapters match", fontSize = 13.sp, color = SafinaMuted)
+                    }
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxSize().navigationBarsPadding(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = 20.dp, end = 20.dp, top = 2.dp, bottom = 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        itemsIndexed(chapters, key = { _, category -> category.id }) { index, category ->
+                            val chapterDoc = category.documents.firstOrNull()
+                            HadithChapterRow(
+                                number = index + 1,
+                                title = category.title,
+                                subtitle = if (isHadith) {
+                                    counts[category.id]?.let { "$it Ahadith" }
+                                        ?: if (category.documents.isEmpty()) "No documents yet" else "Ahadith"
+                                } else {
+                                    when (category.documents.size) {
+                                        0 -> "No articles yet"
+                                        1 -> category.documents.first().excerpt.ifBlank { "Article" }
+                                        else -> "${category.documents.size} articles"
+                                    }
+                                },
+                                bookmarked = chapterDoc?.let { repo.isBookmarked(it.id) } == true,
+                                onToggleBookmark = {
+                                    if (chapterDoc != null) {
+                                        scope.launch {
+                                            repo.setBookmarked(chapterDoc.id, !repo.isBookmarked(chapterDoc.id), token)
+                                            bookmarksRefresh++
+                                        }
+                                    }
+                                }
+                            ) { onOpenChapter(category.id) }
+                        }
+                    }
+                }
+            }
+            HadithBrowseTab.BOOKMARKS -> {
+                if (loading) {
+                    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Loading Ahadith…", fontSize = 13.sp, color = SafinaMuted)
+                    }
+                } else {
+                    LazyColumn(
+                        Modifier.fillMaxSize().navigationBarsPadding(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = 20.dp, end = 20.dp, top = 2.dp, bottom = 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(bookmarkedItems) { item ->
+                            HadithResultRow(
+                                item = item,
+                                bookmarked = true,
+                                onClick = { onOpenHadith(item.docId, item.categoryId, item.chapterTitle, item.number) },
+                                onToggleBookmark = {
+                                    repo.setHadithBookmarked(item.docId, item.number, false)
+                                    bookmarksRefresh++
+                                    toast(context, "Bookmark removed")
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+            HadithBrowseTab.SEARCH -> {
+                when {
+                    loading -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Loading Ahadith…", fontSize = 13.sp, color = SafinaMuted)
+                    }
+                    needle.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("Search all Ahadith by text, chapter or number", fontSize = 13.sp, color = SafinaMuted)
+                    }
+                    searchItems.isEmpty() -> Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                        Text("No results found", fontSize = 13.sp, color = SafinaMuted)
+                    }
+                    else -> LazyColumn(
+                        Modifier.fillMaxSize().navigationBarsPadding(),
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(
+                            start = 20.dp, end = 20.dp, top = 2.dp, bottom = 24.dp
+                        ),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        items(searchItems) { item ->
+                            var marked by remember(item.docId, item.number) {
+                                mutableStateOf(repo.isHadithBookmarked(item.docId, item.number))
+                            }
+                            HadithResultRow(
+                                item = item,
+                                bookmarked = marked,
+                                onClick = { onOpenHadith(item.docId, item.categoryId, item.chapterTitle, item.number) },
+                                onToggleBookmark = {
+                                    val next = !marked
+                                    repo.setHadithBookmarked(item.docId, item.number, next)
+                                    marked = next
+                                    toast(context, if (next) "Hadith bookmarked" else "Bookmark removed")
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun HadithChapterRow(
+    number: Int,
+    title: String,
+    subtitle: String,
+    bookmarked: Boolean,
+    onToggleBookmark: () -> Unit,
+    onClick: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(SafinaSurface.copy(alpha = 0.82f))
+            .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(horizontal = 12.dp, vertical = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            Modifier
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
+                .background(SafinaField),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                number.toString().padStart(2, '0'),
+                fontSize = 12.sp,
+                color = SafinaInk,
+                fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
+                fontWeight = FontWeight.Bold
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                title,
+                fontSize = 14.5.sp,
+                color = SafinaInk,
+                fontWeight = FontWeight.Medium,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            if (subtitle.isNotBlank()) {
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    subtitle,
+                    fontSize = 11.5.sp,
+                    color = SafinaMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        }
+        IconButton(onClick = onToggleBookmark) {
+            Icon(
+                if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark chapter",
+                tint = if (bookmarked) SafinaAccent else SafinaMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+@Composable
+private fun HadithResultRow(
+    item: HadithCatalogItem,
+    bookmarked: Boolean,
+    onClick: () -> Unit,
+    onToggleBookmark: () -> Unit
+) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(SafinaSurface.copy(alpha = 0.82f))
+            .border(1.dp, SafinaBorder, RoundedCornerShape(16.dp))
+            .clickable(onClick = onClick)
+            .padding(start = 16.dp, end = 4.dp, top = 11.dp, bottom = 11.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(
+                "Hadith ${item.number}",
+                fontSize = 14.5.sp,
+                color = SafinaInk,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(3.dp))
+            Text(
+                item.excerpt,
+                fontSize = 11.5.sp,
+                lineHeight = 16.sp,
+                color = SafinaMuted,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
+            )
+            Spacer(Modifier.height(4.dp))
+            Text(
+                item.chapterTitle.uppercase(),
+                fontSize = 8.5.sp,
+                color = SafinaMuted,
+                letterSpacing = 1.4.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        IconButton(onClick = onToggleBookmark) {
+            Icon(
+                if (bookmarked) Icons.Filled.Bookmark else Icons.Filled.BookmarkBorder,
+                contentDescription = if (bookmarked) "Remove bookmark" else "Bookmark",
+                tint = if (bookmarked) SafinaAccent else SafinaMuted,
+                modifier = Modifier.size(20.dp)
+            )
+        }
+    }
+}
+
+/* ------------------------------------------------------------------ */
 /* Documents (category documents / bookmarks / search)                 */
 /* ------------------------------------------------------------------ */
 
@@ -1385,6 +1868,7 @@ private fun DocumentsScreen(
     admin: AdminContentState,
     onBack: () -> Unit,
     onOpenDocument: (DisplayDoc) -> Unit,
+    onOpenHadith: (docId: String, number: Int) -> Unit,
     onEditDocument: (DisplayDoc) -> Unit,
     onUpload: () -> Unit,
     onRequestMove: (Set<String>) -> Unit
@@ -1406,13 +1890,61 @@ private fun DocumentsScreen(
     }
 
     val isAdmin = developerMode && admin.working != null
-    val allInCollection = remember(collection.categories) { collection.categories.flatMap { it.documents } }
+    val virtualSource = if (collection.slug == BundledHadith.COLLECTION_SLUG) category.documents.singleOrNull() else null
+    val virtualMode = virtualSource != null
+    var hadithDocs by remember(category.id, collection.id) { mutableStateOf<List<DisplayDoc>?>(null) }
+    var hadithLoading by remember(category.id, collection.id) { mutableStateOf(false) }
+
+    fun virtualTarget(doc: DisplayDoc): Pair<String, Int>? {
+        val marker = "#hadith-"
+        val idx = doc.id.indexOf(marker)
+        if (idx <= 0) return null
+        val number = doc.id.substring(idx + marker.length).toIntOrNull() ?: return null
+        return doc.id.substring(0, idx) to number
+    }
+
+    LaunchedEffect(virtualSource?.id, category.id, collection.id) {
+        val source = virtualSource
+        if (source == null) {
+            hadithDocs = null
+            hadithLoading = false
+            return@LaunchedEffect
+        }
+        hadithLoading = true
+        try {
+            val content = withContext(Dispatchers.IO) { repo.fetchDocument(source.id, token).content }
+            val items = withContext(Dispatchers.Default) { parseHadithItems(content) }
+            hadithDocs = items.map { hadith ->
+                DisplayDoc(
+                    id = "${source.id}#hadith-${hadith.number}",
+                    title = "Hadith ${hadith.number}",
+                    excerpt = hadith.excerpt,
+                    sortOrder = hadith.number,
+                    categoryId = category.id,
+                    categoryTitle = category.title,
+                    collectionId = collection.id,
+                    collectionTitle = collection.title
+                )
+            }
+        } catch (_: Exception) {
+            hadithDocs = emptyList()
+        } finally {
+            hadithLoading = false
+        }
+    }
+
+    val allNormalDocs = remember(collection.categories) { collection.categories.flatMap { it.documents } }
+    val allInCollection = if (virtualMode) hadithDocs ?: emptyList() else allNormalDocs
     val baseDocs: List<DisplayDoc> = when (tab) {
-        DocTab.Documents -> category.documents
+        DocTab.Documents -> if (virtualMode) hadithDocs ?: emptyList() else category.documents
         DocTab.Bookmarks -> {
             // recompute when local bookmark set changes
             @Suppress("UNUSED_EXPRESSION") bookmarksRefresh
-            allInCollection.filter { repo.isBookmarked(it.id) }
+            if (virtualMode) {
+                (hadithDocs ?: emptyList()).filter { doc ->
+                    virtualTarget(doc)?.let { (src, number) -> repo.isHadithBookmarked(src, number) } == true
+                }
+            } else allInCollection.filter { repo.isBookmarked(it.id) }
         }
         DocTab.Search -> allInCollection
     }
@@ -1433,7 +1965,7 @@ private fun DocumentsScreen(
     Column(Modifier.fillMaxSize()) {
         ScreenHeader(title = category.title, onBack = onBack) {
             if (isAdmin) {
-                if (!selectionMode && tab == DocTab.Documents) {
+                if (!virtualMode && !selectionMode && tab == DocTab.Documents) {
                     TextButton(onClick = { selectionMode = true; selected = emptySet() }) {
                         Text("Select", fontSize = 12.5.sp, color = SafinaInk)
                     }
@@ -1485,9 +2017,9 @@ private fun DocumentsScreen(
             SearchInput(
                 query = query,
                 placeholder = when (tab) {
-                    DocTab.Documents -> "Search ${category.title}"
+                    DocTab.Documents -> if (virtualMode) "Search Ahadith" else "Search ${category.title}"
                     DocTab.Bookmarks -> "Filter bookmarks"
-                    DocTab.Search -> "Search ${collection.title}"
+                    DocTab.Search -> if (virtualMode) "Search Ahadith" else "Search ${collection.title}"
                 },
                 onQuery = { query = it }
             )
@@ -1495,12 +2027,13 @@ private fun DocumentsScreen(
 
         SmalledInfoLine(
             when {
-                tab == DocTab.Search && query.isBlank() -> "Type above to search ${collection.title}"
-                visible.isEmpty() && tab == DocTab.Bookmarks -> "No bookmarks yet. Tap the star on a document to save it here."
+                hadithLoading -> "Loading Ahadith…"
+                tab == DocTab.Search && query.isBlank() -> if (virtualMode) "Type above to search Ahadith" else "Type above to search ${collection.title}"
+                visible.isEmpty() && tab == DocTab.Bookmarks -> if (virtualMode) "No bookmarked Ahadith yet. Tap Bookmark in a Hadith to save it here." else "No bookmarks yet. Tap the star on a document to save it here."
                 visible.isEmpty() && tab == DocTab.Search -> "No results found"
-                visible.isEmpty() && query.isNotBlank() -> "No documents match"
-                visible.isEmpty() -> if (isAdmin) "No documents yet · tap Upload .md to add Markdown" else "No documents published in this category yet."
-                else -> "${visible.size} document${if (visible.size == 1) "" else "s"}"
+                visible.isEmpty() && query.isNotBlank() -> if (virtualMode) "No Ahadith match" else "No documents match"
+                visible.isEmpty() -> if (virtualMode) "No Ahadith found in this chapter." else if (isAdmin) "No documents yet · tap Upload .md to add Markdown" else "No documents published in this category yet."
+                else -> if (virtualMode) "${visible.size} Hadith${if (visible.size == 1) "" else "s"}" else "${visible.size} document${if (visible.size == 1) "" else "s"}"
             }
         )
 
@@ -1512,29 +2045,41 @@ private fun DocumentsScreen(
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             itemsIndexed(visible, key = { _, doc -> doc.id }) { index, doc ->
-                val bookmarked = repo.isBookmarked(doc.id)
+                val virtual = virtualTarget(doc)
+                val sourceId = virtual?.first
+                val hadithNumber = virtual?.second
+                val bookmarked = if (virtual != null) repo.isHadithBookmarked(sourceId!!, hadithNumber!!) else repo.isBookmarked(doc.id)
                 val isSelected = doc.id in selected
                 DocumentCard(
-                    index = index + 1,
+                    index = hadithNumber ?: (index + 1),
                     doc = doc,
-                    showCategory = tab != DocTab.Documents && doc.categoryId != category.id,
+                    showCategory = if (virtual != null) tab != DocTab.Documents else tab != DocTab.Documents && doc.categoryId != category.id,
                     bookmarked = bookmarked,
-                    isAdmin = isAdmin,
-                    selectionMode = selectionMode && tab == DocTab.Documents,
+                    isAdmin = isAdmin && virtual == null,
+                    selectionMode = selectionMode && tab == DocTab.Documents && virtual == null,
                     selected = isSelected,
                     onClick = {
-                        if (selectionMode) {
+                        if (selectionMode && virtual == null) {
                             selected = if (isSelected) selected - doc.id else selected + doc.id
+                        } else if (virtual != null) {
+                            onOpenHadith(sourceId!!, hadithNumber!!)
                         } else {
                             onOpenDocument(doc)
                         }
                     },
                     onToggleBookmark = {
-                        scope.launch {
-                            val next = !repo.isBookmarked(doc.id)
-                            repo.setBookmarked(doc.id, next, token)
+                        if (virtual != null) {
+                            val next = !repo.isHadithBookmarked(sourceId!!, hadithNumber!!)
+                            repo.setHadithBookmarked(sourceId!!, hadithNumber!!, next)
                             bookmarksRefresh++
-                            toast(context, if (next) "Bookmarked" else "Bookmark removed")
+                            toast(context, if (next) "Hadith bookmarked" else "Bookmark removed")
+                        } else {
+                            scope.launch {
+                                val next = !repo.isBookmarked(doc.id)
+                                repo.setBookmarked(doc.id, next, token)
+                                bookmarksRefresh++
+                                toast(context, if (next) "Bookmarked" else "Bookmark removed")
+                            }
                         }
                     },
                     onEdit = { onEditDocument(doc) },
