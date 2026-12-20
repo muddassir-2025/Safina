@@ -42,6 +42,7 @@ private val FRONT_MATTER_RE =
 /** Splits optional `---` front matter from the Markdown that readers see. */
 internal fun splitFrontMatter(markdown: String): Pair<FrontMatter, String> {
     val text = markdown.replace("\r\n", "\n").replace('\r', '\n')
+    if (!text.trimStart('\uFEFF', ' ', '\t', '\n').startsWith("---")) return FrontMatter("", "") to text
     val match = FRONT_MATTER_RE.find(text)
     val fields = match?.groupValues?.get(1)?.lines().orEmpty().mapNotNull { line ->
         val colon = line.indexOf(':')
@@ -73,7 +74,7 @@ internal fun parseDocument(markdown: String): List<DocRow> {
     val lines = splitFrontMatter(markdown).second.split('\n').map { raw ->
         val trimmed = raw.trim()
         if (trimmed.startsWith("```")) inCode = !inCode
-        val heading = if (inCode) null else HEADING_RE.matchEntire(trimmed)
+        val heading = if (inCode || !trimmed.startsWith("#")) null else HEADING_RE.matchEntire(trimmed)
         DocLine(raw, heading?.groupValues?.get(1)?.length ?: 0, heading?.groupValues?.get(2).orEmpty())
     }
     val hasHadith = lines.any { it.level >= 2 && HADITH_TITLE_RE.matches(it.title) }
@@ -127,9 +128,28 @@ internal fun parseDocument(markdown: String): List<DocRow> {
     return rows
 }
 
+/** How many passages [parseDocument] finds, without parsing their text. */
+internal fun countPassages(markdown: String): Int {
+    var inCode = false
+    var hadith = 0
+    var numbered = 0
+    splitFrontMatter(markdown).second.lineSequence().forEach { raw ->
+        val line = raw.trim()
+        if (line.startsWith("```")) inCode = !inCode
+        if (inCode || !line.startsWith("##")) return@forEach
+        val title = HEADING_RE.matchEntire(line)?.groupValues?.get(2) ?: return@forEach
+        if (HADITH_TITLE_RE.matches(title)) hadith++
+        else if (NUMBERED_TITLE_RE.matches(stripInlineMarkdown(title))) numbered++
+    }
+    return if (hadith > 0) hadith else numbered
+}
+
 private fun passageOf(key: String, label: String, blocks: List<DocBlock>): Passage {
     val plain = blocks.joinToString("\n\n") { stripInlineMarkdown(blockPlainText(it.block)) }.trim()
-    return Passage(key, label, blocks, plain, shorten(plain))
+    // A preview reads better in one language; use the translation when there is one.
+    val translation = blocks.filter { it.kind == BlockKind.TEXT && it.block !is MdBlock.Heading }
+        .joinToString(" ") { stripInlineMarkdown(blockPlainText(it.block)) }
+    return Passage(key, label, blocks, plain, shorten(translation.ifBlank { plain }))
 }
 
 /** Every passage of a document; a document without passage headings is one passage. */
@@ -140,8 +160,11 @@ internal fun passagesOf(rows: List<DocRow>, title: String): List<Passage> {
     return if (blocks.isEmpty()) emptyList() else listOf(passageOf(WHOLE_PAGE_KEY, title, blocks))
 }
 
+private val SPACES_RE = Regex("\\s+")
+
 internal fun shorten(text: String, max: Int = 180): String {
-    val flat = text.replace(Regex("\\s+"), " ").trim()
+    // Only the start is kept, so don't tidy up a whole chapter for it.
+    val flat = text.take(max * 10).replace(SPACES_RE, " ").trim()
     return if (flat.length <= max) flat else flat.take(max - 1).trimEnd() + "…"
 }
 
@@ -149,7 +172,7 @@ internal fun shorten(text: String, max: Int = 180): String {
 internal fun documentExcerpt(markdown: String): String {
     val (front, body) = splitFrontMatter(markdown)
     if (front.subtitle.isNotBlank()) return shorten(front.subtitle)
-    val prose = body.lineSequence().filterNot { it.trimStart().startsWith("#") }.joinToString("\n")
+    val prose = body.lineSequence().filterNot { it.isBlank() || it.trimStart().startsWith("#") }.take(12).joinToString("\n\n")
     return shorten(markdownToPlainText(prose))
 }
 
@@ -184,6 +207,12 @@ internal fun isMostlyArabic(text: String): Boolean {
         }
     }
     return arabic > 0 && arabic >= other
+}
+
+/** Most files open with their own title as a heading; the page shows the title already. */
+internal fun DocRow.repeatsTitle(title: String): Boolean {
+    val heading = (this as? DocRow.Prose)?.block?.block as? MdBlock.Heading ?: return false
+    return heading.level == 1 && searchText(stripInlineMarkdown(heading.text)) == searchText(title)
 }
 
 private fun DocRow.docBlocks(): List<DocBlock> = when (this) {

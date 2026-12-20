@@ -348,11 +348,18 @@ internal class ContentRepository(private val context: Context) {
 
     /** The library as it is on this device, bundled Hadith included. Never touches the network. */
     suspend fun localTree(): ContentTree = withContext(Dispatchers.IO) {
+        withBundledHadith(cachedTree() ?: ContentTree(1, emptyList()))
+    }
+
+    /**
+     * Makes everything on the device searchable. Only the first run after an
+     * install or update has real work to do; pages can be read meanwhile.
+     */
+    suspend fun indexLocal() = withContext(Dispatchers.IO) {
         syncMutex.withLock {
-            val tree = withBundledHadith(cachedTree() ?: ContentTree(1, emptyList()))
+            val tree = localTree()
             storeMissing(tree)
             database.reconcile(tree)
-            tree
         }
     }
 
@@ -419,10 +426,12 @@ internal class ContentRepository(private val context: Context) {
         tree.collections.flatMap { it.categories }.flatMap { it.documents }
             .filterNot { it.id in stored }
             .forEach { meta ->
-                val doc = legacyDocument(meta.id) ?: BundledHadith.doc(context, meta.id)?.toContentDocument()
-                if (doc != null) database.upsertDocument(doc, contentHash = "")
+                unindexedDocument(meta.id)?.let { database.upsertDocument(it, contentHash = "") }
             }
     }
+
+    private fun unindexedDocument(id: String): ContentDocument? =
+        legacyDocument(id) ?: BundledHadith.doc(context, id)?.toContentDocument()
 
     private fun legacyDocument(id: String): ContentDocument? = runCatching {
         val file = File(legacyDocsDir, "$id.json")
@@ -448,7 +457,9 @@ internal class ContentRepository(private val context: Context) {
         )
     }
 
-    suspend fun document(id: String): ContentDocument? = withContext(Dispatchers.IO) { database.document(id) }
+    suspend fun document(id: String): ContentDocument? = withContext(Dispatchers.IO) {
+        database.document(id) ?: unindexedDocument(id)
+    }
 
     /** Goes to the network only for a listed document whose download has not succeeded yet. */
     suspend fun documentOrDownload(id: String, token: String?): ContentDocument =

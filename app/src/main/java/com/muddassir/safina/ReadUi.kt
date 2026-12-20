@@ -89,10 +89,7 @@ internal fun ContentCollection.display() = DisplayCollection(
 private fun DraftCollection.display() = DisplayCollection(
     id, slug, title, description, icon, accent, showOnHome, showOnRead, isSystem,
     documents = documents().map { doc ->
-        DisplayDoc(
-            doc.id, doc.title, documentExcerpt(doc.content),
-            parseDocument(doc.content).count { it is DocRow.Item }
-        )
+        DisplayDoc(doc.id, doc.title, documentExcerpt(doc.content), countPassages(doc.content))
     }
 )
 
@@ -151,7 +148,7 @@ internal fun ReadHost(
         onRequestHandled()
     }
 
-    // Counting passages parses every page, so a draft is prepared off the main thread.
+    // Counting passages reads every page, so a draft is prepared off the main thread.
     val draft by produceState<List<DisplayCollection>?>(null, admin.working) {
         value = admin.working?.let { withContext(Dispatchers.Default) { it.collections.map { c -> c.display() } } }
     }

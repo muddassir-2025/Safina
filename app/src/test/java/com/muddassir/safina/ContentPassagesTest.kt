@@ -83,6 +83,7 @@ class ContentPassagesTest {
         assertEquals(
             listOf(BlockKind.ARABIC, BlockKind.TEXT, BlockKind.REFERENCE), passage.blocks.map { it.kind }
         )
+        assertEquals("Actions are by intentions.", passage.excerpt)
         val rows = listOf(DocRow.Item(passage))
         assertTrue(hasBothLanguages(rows))
         assertEquals(2, passage.blocks.count { it.visibleIn(ReadingLanguage.ENGLISH) })
@@ -96,6 +97,13 @@ class ContentPassagesTest {
             listOf(BlockKind.ARABIC, BlockKind.TEXT), rows.map { (it as DocRow.Prose).block.kind }
         )
         assertFalse(hasBothLanguages(parseDocument("# العنوان\n\nOnly English prose.")))
+    }
+
+    @Test
+    fun onlyARepeatedTitleIsHidden() {
+        val first = parseDocument("# My *Page*\n\nText").first()
+        assertTrue(first.repeatsTitle("My Page"))
+        assertFalse(first.repeatsTitle("Other"))
     }
 
     @Test
@@ -120,6 +128,7 @@ class ContentPassagesTest {
         assertEquals(6, files.size)
         val perFile = files.map { items(it.readText()) }
         assertEquals(1507, perFile.sumOf { it.size })
+        assertEquals(1507, files.sumOf { countPassages(it.readText()) })
         perFile.forEach { found -> assertEquals(found.size, found.map { it.key }.toSet().size) }
     }
 }

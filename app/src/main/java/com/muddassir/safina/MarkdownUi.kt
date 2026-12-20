@@ -89,6 +89,14 @@ sealed interface MdBlock {
     data object Divider : MdBlock
 }
 
+
+private val HEADING_LINE_RE = Regex("^#{1,6}\\s+.*$")
+private val DIVIDER_RE = Regex("^([-*_])(\\s*\\1){2,}$")
+private val BULLET_LINE_RE = Regex("^\\s*[-*+]\\s+.*$")
+private val NUMBERED_LINE_RE = Regex("^\\s*\\d+[.)]\\s+.*$")
+private val BULLET_RE = Regex("^\\s*[-*+]\\s+")
+private val NUMBER_RE = Regex("^\\s*\\d+[.)]\\s+")
+
 fun parseMarkdown(markdown: String): List<MdBlock> {
     val lines = markdown.replace("\r\n", "\n").replace('\r', '\n').split('\n')
     val blocks = mutableListOf<MdBlock>()
@@ -140,13 +148,13 @@ fun parseMarkdown(markdown: String): List<MdBlock> {
                 inCode = true
             }
             trimmed.isEmpty() -> flushAll()
-            Regex("^#{1,6}\\s+.*$").matches(trimmed) -> {
+            trimmed.startsWith("#") && HEADING_LINE_RE.matches(trimmed) -> {
                 flushAll()
                 val level = trimmed.takeWhile { it == '#' }.length
                 val text = trimmed.removePrefix("#".repeat(level)).trim().trimEnd('#').trim()
                 blocks.add(MdBlock.Heading(level.coerceIn(1, 6), text))
             }
-            Regex("^([-*_])(\\s*\\1){2,}$").matches(trimmed) -> {
+            DIVIDER_RE.matches(trimmed) -> {
                 flushAll()
                 blocks.add(MdBlock.Divider)
             }
@@ -154,17 +162,17 @@ fun parseMarkdown(markdown: String): List<MdBlock> {
                 flushParagraph(); flushList()
                 quote.add(trimmed.removePrefix(">").trimStart())
             }
-            Regex("^\\s*[-*+]\\s+.*$").matches(line) -> {
+            BULLET_LINE_RE.matches(line) -> {
                 flushParagraph(); flushQuote()
                 if (listItems.isNotEmpty() && listOrdered) flushList()
                 listOrdered = false
-                listItems.add(line.replaceFirst(Regex("^\\s*[-*+]\\s+"), ""))
+                listItems.add(line.replaceFirst(BULLET_RE, ""))
             }
-            Regex("^\\s*\\d+[.)]\\s+.*$").matches(line) -> {
+            NUMBERED_LINE_RE.matches(line) -> {
                 flushParagraph(); flushQuote()
                 if (listItems.isNotEmpty() && !listOrdered) flushList()
                 listOrdered = true
-                listItems.add(line.replaceFirst(Regex("^\\s*\\d+[.)]\\s+"), ""))
+                listItems.add(line.replaceFirst(NUMBER_RE, ""))
             }
             else -> {
                 flushQuote(); flushList()
@@ -178,13 +186,18 @@ fun parseMarkdown(markdown: String): List<MdBlock> {
 }
 
 /** Removes inline Markdown syntax so copied text reads as plain prose. */
-fun stripInlineMarkdown(text: String): String = text
-    .replace(Regex("!\\[([^\\]]*)\\]\\(([^)]+)\\)"), "$1")
-    .replace(Regex("\\[([^\\]]*)\\]\\(([^)]+)\\)"), "$1")
-    .replace(Regex("(\\*\\*|__)(.+?)\\1"), "$2")
-    .replace(Regex("(\\*|_)(.+?)\\1"), "$2")
-    .replace(Regex("~~(.+?)~~"), "$1")
-    .replace(Regex("`([^`]+)`"), "$1")
+fun stripInlineMarkdown(text: String): String {
+    if (text.none { it in "*_~`[" }) return text
+    return INLINE_SYNTAX.fold(text) { result, (pattern, replacement) -> result.replace(pattern, replacement) }
+}
+
+private val INLINE_SYNTAX = listOf(
+    Regex("!?\\[([^\\]]*)\\]\\(([^)]+)\\)") to "$1",
+    Regex("(\\*\\*|__)(.+?)\\1") to "$2",
+    Regex("(\\*|_)(.+?)\\1") to "$2",
+    Regex("~~(.+?)~~") to "$1",
+    Regex("`([^`]+)`") to "$1"
+)
 
 /** Plain text version of markdown, used for clipboard copy and excerpts. */
 fun markdownToPlainText(markdown: String): String = parseMarkdown(markdown).joinToString("\n\n") { block ->

@@ -120,7 +120,8 @@ internal object BundledHadith {
                     title = doc.title,
                     excerpt = doc.excerpt,
                     sortOrder = 0,
-                    version = 1
+                    version = 1,
+                    entryCount = countPassages(doc.content)
                 )
             )
         )

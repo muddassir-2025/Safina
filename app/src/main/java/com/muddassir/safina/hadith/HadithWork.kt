@@ -38,7 +38,7 @@ class HadithReminderWorker(
         if (!store.enabled) return Result.success()
         val repo = ContentRepository(applicationContext)
         return try {
-            repo.localTree() // Stores the bundled chapters if the app has not been opened yet.
+            repo.indexLocal() // Stores the bundled chapters if the app has not been opened yet.
             val passage = repo.randomPassage("hadith")
             if (passage != null) {
                 val title = "${passage.docTitle} · ${passage.label}"

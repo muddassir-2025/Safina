@@ -72,7 +72,7 @@ internal fun homeCard(collection: DisplayCollection, pick: StoredPassage?, lastR
         ReadRequest.Category(collection.slug)
     )
     if (collection.documents.isEmpty()) return base
-    if (collection.slug == CONTINUE_READING_SLUG || pick == null || pick.isWholePage) {
+    if (collection.slug == CONTINUE_READING_SLUG || collection.documents.none { it.entryCount > 0 }) {
         val lastRead = collection.documents.firstOrNull { it.id == lastReadId }
         val page = lastRead ?: collection.documents.first()
         return base.copy(
@@ -81,6 +81,8 @@ internal fun homeCard(collection: DisplayCollection, pick: StoredPassage?, lastR
             target = ReadRequest.Page(collection.slug, page.id)
         )
     }
+    // Nothing to pick from until the first-run indexing is done.
+    if (pick == null) return base
     return base.copy(
         text = pick.excerpt,
         source = "${pick.docTitle} · ${pick.label}",

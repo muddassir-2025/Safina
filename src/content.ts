@@ -184,7 +184,7 @@ export function markdownExcerpt(markdown: string, max = 180): string {
     .replace(/`([^`]*)`/g, "$1")
     .replace(/!\[[^\]]*\]\([^)]*\)/g, " ")
     .replace(/\[([^\]]*)\]\([^)]*\)/g, "$1")
-    .replace(/^#{1,6}\s+/gm, "")
+    .replace(/^#{1,6}\s+.*$/gm, " ")
     .replace(/^\s*[-*+]\s+/gm, "")
     .replace(/^\s*\d+\.\s+/gm, "")
     .replace(/^>\s?/gm, "")

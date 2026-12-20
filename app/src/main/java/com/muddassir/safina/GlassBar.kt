@@ -111,7 +111,7 @@ internal fun SafinaBottomBar(
     onSelect: (AppTab) -> Unit
 ) {
     val palette = LocalSafinaPalette.current
-    val fill = palette.surface.copy(alpha = if (backdrop != null) 0.62f else 0.94f)
+    val fill = palette.surface.copy(alpha = if (backdrop != null) 0.5f else 0.94f)
     val motion = spring<Dp>(dampingRatio = 0.82f, stiffness = Spring.StiffnessMediumLow)
     val indicatorX by animateDpAsState(ItemWidth * current.ordinal, motion, label = "indicator")
     val blurred = rememberGraphicsLayer()
@@ -125,7 +125,7 @@ internal fun SafinaBottomBar(
     ) {
         Box(
             Modifier
-                .shadow(14.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.3f))
+                .shadow(8.dp, CircleShape, ambientColor = palette.ink.copy(alpha = 0.3f))
                 .clip(CircleShape)
                 .onGloballyPositioned { origin = it.positionInRoot() }
                 .drawBehind {

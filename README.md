@@ -133,27 +133,26 @@ The same `src/app.ts` runs on a Render free web service:
   limitation, not a fake login path, and should be verified on a real device with a
   Google account. Using YouTube inside a WebView is also subject to YouTube's terms
   and policies.
-- **Reading content is dynamic.** Quran is built in, while Hadith and Learn Islam
-  are foundational collections always shown in Read even if the server tree has not
-  loaded yet; custom collections are managed through the server-enforced admin API
-  (draft → atomic publish, optimistic version/revision conflict checks). Markdown
-  rendering on Android supports headings, paragraphs, emphasis, lists, quotes,
-  code blocks, links and dividers; more advanced Markdown extensions are shown as
-  plain text.
-- **Home excerpt widgets.** The Quran Home card shows only the current random
-  Quran verse text (no verse number/reference); the Hadith and Learn Islam cards
-  show a random published document excerpt without labels/reference numbers. The
-  cards use the same 180dp footprint with small card labels and prominent excerpt
-  text. Learn Islam shows a short placeholder until it has published documents.
-- **Read categories and Hadith reader.** Tapping Quran, Hadith or Learn Islam in
-  Read opens categories: Quran opens the surah browse list, Hadith opens the six
-  chapter categories, and Learn Islam opens its category list. Inside a Hadith
-  chapter reader, every `Hadith N` block is rendered separately with its own
-  Copy and Bookmark actions (per-Hadith bookmarks are stored locally).
+- **Reading content is dynamic.** Read and Home list whatever categories the server
+  publishes (category → sub-card → page); Quran is separate and built in. Everything
+  is stored, searched and bookmarked on the device. `GET /content/changes?since=N`
+  delivers edits and deletions. The server keeps one more level between category and
+  document, which the app hides.
+- **Markdown format.** Optional front matter (`title`, `subtitle`), then one heading
+  per passage: `## Hadith 12`, or `## 3. Title` when the file has no Hadith headings.
+  Inside a passage, `### Arabic`, `### Translation` and `### Reference` label the
+  parts; Arabic is also recognised by script. Files without passages open as one
+  page. Passage bookmarks are tied to the heading's words, so renaming a heading
+  drops its bookmarks. They stay on the device; page bookmarks sync.
+- **Publishing.** Admin accounts (`ADMIN_EMAILS`, verified email required) get a
+  Developer Mode switch in Settings. It adds category and page tools to Read. Edits
+  go to a draft, and only Publish changes what readers see. The password admin
+  sign-in is opened by long-pressing the Scene Studio title.
+- **Quran text is downloaded on first launch, not bundled.** The licence of the
+  Arabic source (King Fahd Complex) and of the English translation is unconfirmed.
 - **Bundled Hadith chapters.** The six Markdown chapters in `content/hadith/` can
   be imported or refreshed in the published Hadith collection with
   `node --env-file=.env.local --import tsx scripts/import-hadith.ts` (idempotent;
   each chapter becomes its own category with a chapter document). The same six
   chapters are bundled in the Android app as an offline fallback when the deployed
-  API has no published Hadith documents yet. If the old backend lacks the admin
-  content routes (404), the stale admin error state is hidden in Read.
+  API has no published Hadith documents yet.

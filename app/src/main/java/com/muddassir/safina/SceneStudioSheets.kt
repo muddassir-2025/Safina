@@ -85,6 +85,7 @@ private fun shortDate(epoch: Long): String =
 /** Full-width bottom sheet on a dimmed backdrop. */
 @Composable
 fun Sheet(onDismiss: () -> Unit, content: @Composable ColumnScope.() -> Unit) {
+    androidx.activity.compose.BackHandler { onDismiss() }
     Box(
         Modifier
             .fillMaxSize()

@@ -402,6 +402,6 @@ private fun Divider() {
             .fillMaxWidth()
             .padding(horizontal = 20.dp)
             .height(1.dp)
-            .background(SafinaBorder.copy(alpha = 0.7f))
+            .background(SafinaBorder)
     )
 }

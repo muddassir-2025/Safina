@@ -147,9 +147,9 @@ internal fun DocumentList(
                 Box(Modifier.fillMaxWidth().height(1.dp).background(SafinaBorder))
             }
         }
-        itemsIndexed(rows) { _, row ->
+        itemsIndexed(rows) { index, row ->
             when (row) {
-                is DocRow.Prose -> if (row.block.visibleIn(language)) {
+                is DocRow.Prose -> if (row.block.visibleIn(language) && !(index == 0 && row.repeatsTitle(title))) {
                     Box(Modifier.fillMaxWidth().padding(horizontal = 24.dp)) { DocBlockView(row.block, query, fontSize) }
                 }
                 is DocRow.Item -> PassageRow(row.passage, query, fontSize, language, actions)
@@ -486,6 +486,8 @@ internal fun ReaderScreen(
             val content = draftContent ?: repo.documentOrDownload(docId, token).also { title = it.title }.content
             passageBookmarks = repo.bookmarkedKeys(docId)
             rows = withContext(Dispatchers.Default) { parseDocument(content) }
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            throw e
         } catch (_: Exception) {
             error = "This page hasn't been downloaded yet. Connect to the internet and try again."
         }
@@ -578,6 +580,8 @@ private fun passagesOrProse(rows: List<DocRow>): String = rows.joinToString("\n\
 /* Single passage                                                      */
 /* ------------------------------------------------------------------ */
 
+private class LoadedPage(val docId: String, val title: String, val passages: List<Passage>)
+
 /** One passage on its own, laid out like Quran's single-verse page. */
 @Composable
 internal fun PassageScreen(
@@ -594,30 +598,39 @@ internal fun PassageScreen(
     val context = LocalContext.current
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
-    var title by remember(docId) { mutableStateOf("") }
-    var passages by remember(docId) { mutableStateOf<List<Passage>?>(null) }
-    var failed by remember(docId) { mutableStateOf(false) }
-    var bookmarks by remember(docId) { mutableStateOf(emptySet<String>()) }
+    // What is on screen. It stays there until the next passage's document has been read.
+    var page by remember { mutableStateOf<LoadedPage?>(null) }
+    var shownKey by remember { mutableStateOf(passageKey) }
+    var failed by remember { mutableStateOf(false) }
+    var bookmarks by remember { mutableStateOf(emptySet<String>()) }
     var language by remember { mutableStateOf(repo.readerLanguage) }
     BackHandler { onBack() }
 
-    LaunchedEffect(docId) {
-        try {
-            val doc = repo.documentOrDownload(docId, token)
-            bookmarks = repo.bookmarkedKeys(docId)
-            title = doc.title
-            passages = withContext(Dispatchers.Default) { passagesOf(parseDocument(doc.content), doc.title) }
-        } catch (_: Exception) {
-            failed = true
+    LaunchedEffect(docId, passageKey) {
+        if (page?.docId != docId) {
+            try {
+                val doc = repo.documentOrDownload(docId, token)
+                val parsed = withContext(Dispatchers.Default) { passagesOf(parseDocument(doc.content), doc.title) }
+                bookmarks = repo.bookmarkedKeys(docId)
+                page = LoadedPage(docId, doc.title, parsed)
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                failed = true
+                page = null
+            }
         }
+        shownKey = passageKey
     }
-    val position = passages?.indexOfFirst { it.key == passageKey } ?: -1
+    val title = page?.title.orEmpty()
+    val passages = page?.passages
+    val position = passages?.indexOfFirst { it.key == shownKey } ?: -1
     val passage = passages?.getOrNull(position)
-    val bookmarked = passageKey in bookmarks
+    val bookmarked = shownKey in bookmarks
 
     fun toggleBookmark() {
-        bookmarks = if (bookmarked) bookmarks - passageKey else bookmarks + passageKey
-        scope.launch { repo.setPassageBookmarked(docId, passageKey, !bookmarked) }
+        bookmarks = if (bookmarked) bookmarks - shownKey else bookmarks + shownKey
+        scope.launch { repo.setPassageBookmarked(page?.docId ?: docId, shownKey, !bookmarked) }
         toast(context, if (bookmarked) "Bookmark removed" else "Bookmarked")
     }
 
@@ -683,7 +696,7 @@ internal fun PassageScreen(
 
         val bilingual = remember(passage) { hasBothLanguages(listOf(DocRow.Item(passage))) }
         val shownLanguage = if (bilingual) language else ReadingLanguage.BOTH
-        val scroll = remember(docId, passageKey) { androidx.compose.foundation.ScrollState(0) }
+        val scroll = remember(page, shownKey) { androidx.compose.foundation.ScrollState(0) }
         Column(
             Modifier
                 .weight(1f)
@@ -704,7 +717,7 @@ internal fun PassageScreen(
             if (passage.key != WHOLE_PAGE_KEY) {
                 Spacer(Modifier.height(4.dp))
                 Text(
-                    "${passage.label}  ·  ${position + 1} of ${passages!!.size}",
+                    "${passage.label}  ·  ${position + 1} of ${passages.size}",
                     fontSize = 12.sp,
                     color = SafinaAccent,
                     fontWeight = FontWeight.SemiBold,
@@ -728,8 +741,8 @@ internal fun PassageScreen(
         }
         Column(Modifier.padding(horizontal = 20.dp).padding(bottom = 14.dp)) {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                val previous = passages!!.getOrNull(position - 1)
-                val next = passages!!.getOrNull(position + 1)
+                val previous = passages.getOrNull(position - 1)
+                val next = passages.getOrNull(position + 1)
                 TextButton(enabled = previous != null, onClick = { previous?.let { onOpen(docId, it.key) } }) {
                     Text("Previous", color = if (previous != null) SafinaAccent else SafinaMuted)
                 }

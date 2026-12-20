@@ -45,6 +45,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -135,12 +136,14 @@ fun ZikrApp() {
     DisposableEffect(Unit) { onDispose { mediaWeb.destroy() } }
     var tree by remember { mutableStateOf<ContentTree?>(null) }
     var syncing by remember { mutableStateOf(false) }
+    /** Passages can be picked once the library on the device has been indexed. */
+    var indexed by remember { mutableStateOf(false) }
     /** The passage each Home card shows, and the library version it was picked from. */
     var homePicks by remember { mutableStateOf<Pair<Int, Map<String, StoredPassage>>>(0 to emptyMap()) }
     var homeCards by remember { mutableStateOf<List<HomeCard>>(emptyList()) }
 
     fun syncContent() {
-        if (syncing) return
+        if (syncing || !indexed) return
         syncing = true
         scope.launch {
             try {
@@ -154,9 +157,11 @@ fun ZikrApp() {
     }
     LaunchedEffect(Unit) {
         tree = contentRepo.localTree()
+        contentRepo.indexLocal()
+        indexed = true
         syncContent()
     }
-    LaunchedEffect(tree, currentTab) {
+    LaunchedEffect(tree, currentTab, indexed) {
         val library = tree ?: return@LaunchedEffect
         if (currentTab != AppTab.Home) return@LaunchedEffect
         val shown = library.collections.filter { it.showOnHome }.map { it.display() }
@@ -212,6 +217,16 @@ fun ZikrApp() {
     var vibrationEnabled by remember { mutableStateOf(store.vibrationEnabled) }
     val systemDark = isSystemInDarkTheme()
     var darkMode by remember { mutableStateOf(store.darkModeOverride ?: systemDark) }
+
+    // Dark mode is the app's own setting, so the system bar icons must follow it.
+    val window = (context as? android.app.Activity)?.window
+    LaunchedEffect(darkMode, window) {
+        if (window == null) return@LaunchedEffect
+        androidx.core.view.WindowCompat.getInsetsController(window, window.decorView).apply {
+            isAppearanceLightStatusBars = !darkMode
+            isAppearanceLightNavigationBars = !darkMode
+        }
+    }
 
     var clockTime by remember { mutableFloatStateOf(0f) }
     var elapsedSeconds by remember { mutableFloatStateOf(0f) }
@@ -397,8 +412,11 @@ fun ZikrApp() {
     )
 
     val palette = if (darkMode) DarkPalette else lightPaletteWithWarmth(quranState.themeWarmth)
+    val track = palette.ink.copy(alpha = 0.14f).compositeOver(palette.surface)
     val colorScheme = if (darkMode) darkColorScheme(
         primary = palette.accent, onPrimary = palette.onInk,
+        // Slider tracks; dialogs and menus.
+        secondaryContainer = track, surfaceContainerHigh = palette.surface, surfaceContainerHighest = track,
         primaryContainer = palette.field, onPrimaryContainer = palette.ink,
         background = palette.backdropBottom, onBackground = palette.ink,
         surface = palette.surface, onSurface = palette.ink,
@@ -406,6 +424,8 @@ fun ZikrApp() {
         outline = palette.border, error = Color(0xFFB06A5C)
     ) else lightColorScheme(
         primary = palette.accent, onPrimary = palette.onInk,
+        // Slider tracks; dialogs and menus.
+        secondaryContainer = track, surfaceContainerHigh = palette.surface, surfaceContainerHighest = track,
         primaryContainer = palette.field, onPrimaryContainer = palette.ink,
         background = palette.backdropBottom, onBackground = palette.ink,
         surface = palette.surface, onSurface = palette.ink,
