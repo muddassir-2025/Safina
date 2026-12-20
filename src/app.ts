@@ -421,7 +421,7 @@ app.post("/auth/exchange", async (c) => {
 
 /* ---------------- passwordless (reviewer) sign-in ---------------- */
 
-app.post("/auth/review", async (c) => {
+app.post("/auth/review", rateLimit({ name: "review", limit: 30, windowMs: 60 * 60 * 1000 }), async (c) => {
   const body = await jsonBody(c);
   const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
   if (!email || !email.includes("@")) {
@@ -433,19 +433,9 @@ app.post("/auth/review", async (c) => {
     throw new HttpError(401, "This email is not allowed to sign in", "NOT_ALLOWED");
   }
 
-  const allowed = new Set<string>();
-  const reviewerEnv = (process.env.REVIEWER_EMAIL ?? "playconsole@example.com").toLowerCase();
-  allowed.add(reviewerEnv);
-
-  // Allow any email that already has a profile row (manually added in Neon).
-  const existingProfile = await db
-    .select()
-    .from(profiles)
-    .where(sql`lower(${profiles.email}) = ${email}`)
-    .limit(1);
-  const profile = existingProfile[0];
-
-  if (!allowed.has(email) && !profile) {
+  // Only the address given to Google's reviewers. Others learn nothing about who has an account.
+  const reviewer = (process.env.REVIEWER_EMAIL ?? "playconsole@example.com").trim().toLowerCase();
+  if (email !== reviewer) {
     throw new HttpError(401, "This email is not allowed to sign in", "NOT_ALLOWED");
   }
 

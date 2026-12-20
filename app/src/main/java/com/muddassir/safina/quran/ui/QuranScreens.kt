@@ -128,6 +128,11 @@ import com.muddassir.safina.ListCard
 import com.muddassir.safina.glassCard
 import androidx.compose.foundation.clickable
 import androidx.compose.runtime.produceState
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.runtime.SideEffect
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.core.view.WindowCompat
 import com.muddassir.safina.AppBackdrop
 import com.muddassir.safina.AutoScrollButton
 import com.muddassir.safina.AutoScrollEffect
@@ -459,6 +464,17 @@ fun QuranSearchScreen(state: QuranHubState, onDismiss: () -> Unit) {
             dismissOnBackPress = selectedVerse == null && openSurah == null
         )
     ) {
+        // The dialog is its own window, so its status bar icons don't follow the app's theme by themselves.
+        val view = LocalView.current
+        val light = MaterialTheme.colorScheme.background.luminance() > 0.5f
+        SideEffect {
+            (view.parent as? DialogWindowProvider)?.window?.let { window ->
+                WindowCompat.getInsetsController(window, view).apply {
+                    isAppearanceLightStatusBars = light
+                    isAppearanceLightNavigationBars = light
+                }
+            }
+        }
         Surface(
             modifier = Modifier.fillMaxSize(),
             color = MaterialTheme.colorScheme.background
@@ -1926,7 +1942,7 @@ private fun SurahCard(
 }
 
 private fun surahPlace(position: Int?, verses: Int): String =
-    if (position != null && position > 1) "verse $position of $verses" else "$verses verses"
+    if (position != null && position > 1) "$position of $verses" else "$verses verses"
 
 private fun surahProgress(position: Int?, verses: Int): Float =
     if (position != null && position > 1 && verses > 0) position.toFloat() / verses else 0f
@@ -1977,9 +1993,9 @@ private fun SurahBrowseList(
             val number = last ?: 1
             val verses = QuranJsonParser.surahVerseCount(number)
             ContinueCard(
-                label = if (last != null) "Continue reading" else "Start reading",
+                label = if (last != null || (positions[number] ?: 0) > 1) "Continue reading" else "Start reading",
                 title = QuranJsonParser.surahName(number),
-                detail = surahPlace(positions[number], verses),
+                detail = positions[number]?.takeIf { it > 1 }?.let { "Verse $it of $verses" } ?: "$verses verses",
                 progress = surahProgress(positions[number], verses),
                 surpriseLabel = "Open a random surah",
                 onSurprise = { state.openSurah((1..114).random()) }
