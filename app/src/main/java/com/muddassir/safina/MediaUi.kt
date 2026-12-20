@@ -3,7 +3,10 @@ package com.muddassir.safina
 import android.annotation.SuppressLint
 import android.app.Dialog
 import android.graphics.Color
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.pm.ActivityInfo
 import android.graphics.Bitmap
 import android.net.Uri
 import android.view.ContextThemeWrapper
@@ -47,6 +50,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.view.WindowCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.compose.foundation.layout.fillMaxSize
@@ -80,7 +85,9 @@ internal data class MediaRules(
     /** Shorts of channels the user follows or opened; never YouTube's own Shorts feed. */
     val shorts: Boolean = true,
     /** Text and picture posts of channels. */
-    val posts: Boolean = true
+    val posts: Boolean = true,
+    /** The user's own history, playlists and saved videos. */
+    val library: Boolean = true
 )
 
 /**
@@ -103,6 +110,7 @@ internal fun safeMediaUrl(raw: String?, rules: MediaRules = MediaRules()): Strin
             path == "/results" -> rules.search
             path.startsWith("/shorts/") -> rules.shorts && path.length > "/shorts/".length
             !rules.posts && (path.startsWith("/post/") || path.endsWith("/posts") || path.endsWith("/community")) -> false
+            MEDIA_LIBRARY_PATHS.any { path == it || path.startsWith("$it/") } -> rules.library
             path == "/watch" -> uri.rawQuery.orEmpty().split('&').any { it.startsWith("v=") && it.length > 2 }
             MEDIA_PATHS.any { path == it || path.startsWith("$it/") } -> true
             MEDIA_PREFIXES.any { path.startsWith(it) } -> true
@@ -114,10 +122,11 @@ internal fun safeMediaUrl(raw: String?, rules: MediaRules = MediaRules()): Strin
 }
 
 private val MEDIA_PATHS = listOf(
-    "/feed/subscriptions", "/feed/channels", "/feed/you",
+    "/feed/subscriptions", "/feed/channels",
     "/profile", "/account", "/accounts", "/settings",
     "/select_site", "/signout", "/logout", "/o/oauth2"
 )
+private val MEDIA_LIBRARY_PATHS = listOf("/feed/library", "/feed/you", "/feed/history", "/feed/playlists", "/playlist")
 private val MEDIA_PREFIXES = listOf("/@", "/channel/", "/c/", "/user/", "/post/", "/signin", "/ServiceLogin")
 private val MEDIA_ACCOUNT_HOSTS = setOf(
     "accounts.google.com", "accounts.youtube.com", "myaccount.google.com",
@@ -180,7 +189,8 @@ class MediaWebState(private val context: Context) {
         MediaRules().let {
             MediaRules(
                 prefs.getBoolean("search", it.search), prefs.getBoolean("home", it.home),
-                prefs.getBoolean("shorts", it.shorts), prefs.getBoolean("posts", it.posts)
+                prefs.getBoolean("shorts", it.shorts), prefs.getBoolean("posts", it.posts),
+                prefs.getBoolean("library", it.library)
             )
         }
     )
@@ -191,7 +201,8 @@ class MediaWebState(private val context: Context) {
     internal fun changeRules(next: MediaRules) {
         rules = next
         prefs.edit().putBoolean("search", next.search).putBoolean("home", next.home)
-            .putBoolean("shorts", next.shorts).putBoolean("posts", next.posts).apply()
+            .putBoolean("shorts", next.shorts).putBoolean("posts", next.posts)
+            .putBoolean("library", next.library).apply()
         val view = webView ?: return
         if (safeMediaUrl(currentUrl, next) == null) view.loadUrl(SUBSCRIPTIONS_URL) else applyRules(view)
     }
@@ -199,7 +210,7 @@ class MediaWebState(private val context: Context) {
     private fun applyRules(view: WebView) {
         val r = rules
         view.evaluateJavascript(
-            "window.__safinaRules={search:${r.search},home:${r.home},shorts:${r.shorts},posts:${r.posts}};$pageScript",
+            "window.__safinaRules={search:${r.search},home:${r.home},shorts:${r.shorts},posts:${r.posts},library:${r.library}};$pageScript",
             null
         )
     }
@@ -248,6 +259,10 @@ class MediaWebState(private val context: Context) {
         CookieManager.getInstance().apply {
             setAcceptCookie(true)
             setAcceptThirdPartyCookies(view, true)
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            val noAds = context.assets.open("media/noads.js").bufferedReader().use { it.readText() }
+            WebViewCompat.addDocumentStartJavaScript(view, noAds, setOf("https://*.youtube.com"))
         }
         view.setBackgroundColor(if (dark) 0xFF0F0F0F.toInt() else Color.WHITE)
         view.settings.apply {
@@ -308,6 +323,7 @@ class MediaWebState(private val context: Context) {
                 customViewCallback = callback
                 customViewDialog = dialog
                 dialog.show()
+                turnToLandscape()
             }
 
             override fun onHideCustomView() {
@@ -447,7 +463,23 @@ class MediaWebState(private val context: Context) {
         }
     }
 
+    private val activity: Activity?
+        get() = generateSequence(context) { (it as? ContextWrapper)?.baseContext }.filterIsInstance<Activity>().firstOrNull()
+
+    /** Fullscreen is sideways, except for a video that is taller than wide. */
+    private fun turnToLandscape() {
+        webView?.evaluateJavascript(
+            "(function(){var v=document.querySelector('video');return !!v&&v.videoHeight>v.videoWidth})()"
+        ) { tall ->
+            // The answer may come after fullscreen was already left.
+            if (tall != "true" && customView != null) {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+            }
+        }
+    }
+
     private fun exitCustomView(notify: Boolean) {
+        if (customView != null) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         val callback = customViewCallback
         customView = null
         customViewCallback = null
@@ -595,6 +627,9 @@ private fun MediaMenu(state: MediaWebState) {
             }
             SettingsToggleRow("Posts", "Text and picture posts from channels", rules.posts) {
                 state.changeRules(rules.copy(posts = !rules.posts))
+            }
+            SettingsToggleRow("Library", "Your history, playlists and saved videos", rules.library) {
+                state.changeRules(rules.copy(library = !rules.library))
             }
             MenuHeading("Account")
             MenuLink("Switch account and YouTube settings") { state.open(SETTINGS_URL) }

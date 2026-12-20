@@ -91,6 +91,7 @@ dependencies {
     implementation(libs.androidx.browser)
     implementation(libs.androidx.security.crypto)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.androidx.webkit)
     implementation(libs.androidx.fragment)
     coreLibraryDesugaring(libs.desugar.jdk.libs)
     testImplementation(libs.junit)

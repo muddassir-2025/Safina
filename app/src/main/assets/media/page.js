@@ -1,5 +1,5 @@
 /* Runs inside YouTube's pages in the Media tab. The app sets window.__safinaRules first:
-   { search, home, shorts, posts }, all booleans. Running it again only re-applies the rules. */
+   { search, home, shorts, posts, library }, all booleans. Running it again only re-applies the rules. */
 (function () {
   if (window.__safinaSync) { window.__safinaSync(); return; }
 
@@ -49,10 +49,14 @@
     html.safina-short shorts-page, html.safina-short shorts-page * { touch-action: none !important; }
     /* Three-dot options open above the floating bar */
     bottom-sheet-container .ytSpecBottomSheetLayoutHost { bottom: 108px !important; }
-    .safina-icon { width: 42px; height: 48px; padding: 12px 9px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
+    /* Centred in the header, where a channel page repeats its name */
+    #safina-icons { position: absolute; left: 50%; top: 0; transform: translateX(-50%); display: flex; z-index: 2; }
+    #safina-icons.searching { display: none; }
+    header.mobile-topbar-header:has(#safina-icons) .mobile-topbar-title { visibility: hidden; }
+    .safina-icon { width: 40px; height: 48px; padding: 12px 8px; border: 0; background: none; color: inherit; flex: none; opacity: .55; }
     .safina-icon.on, #safina-gear { opacity: 1; }
     .safina-icon svg { width: 24px; height: 24px; display: block; fill: currentColor; }
-    html.safina-no-home #safina-home { display: none; }
+    html.safina-no-home #safina-home, html.safina-no-library #safina-library { display: none; }
   `;
   (document.head || document.documentElement).appendChild(style);
 
@@ -65,16 +69,19 @@
   var ICONS = [
     ['safina-home', 'Home', 'M12 3 3 10.2V21h6.5v-6h5v6H21V10.2z'],
     ['safina-subs', 'Subscriptions', 'M5 3h14v1.8H5zM3 6.6h18v1.8H3zM2 10.2h20V21H2zm8 2.4v6l5.2-3z'],
+    ['safina-library', 'Library', 'M4 6H2v16h16v-2H4zM22 2H6v16h16zM11.5 14V6l6 4z'],
     ['safina-gear', 'Media settings', 'M19.14 12.94c.04-.3.06-.61.06-.94s-.02-.64-.07-.94l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7.03 7.03 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.47.47 0 0 0-.47.41l-.36 2.54c-.59.24-1.13.57-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87c-.12.21-.08.47.12.61l2.03 1.58c-.05.3-.09.63-.09.94s.02.64.07.94l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54c.59-.24 1.13-.56 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.48.48 0 0 0-.12-.61l-2.01-1.58zM12 15.6a3.6 3.6 0 1 1 0-7.2 3.6 3.6 0 0 1 0 7.2z']
   ];
   function addIcons() {
-    var last = document.querySelector('ytm-home-logo');
-    if (!last) return;
-    var svgNs = 'http://www.w3.org/2000/svg';
-    ICONS.forEach(function (icon) {
-      var button = document.getElementById(icon[0]);
-      if (!button) {
-        button = document.createElement('button');
+    var logo = document.querySelector('ytm-home-logo');
+    if (!logo) return;
+    var group = document.getElementById('safina-icons');
+    if (!group) {
+      var svgNs = 'http://www.w3.org/2000/svg';
+      group = document.createElement('div');
+      group.id = 'safina-icons';
+      ICONS.forEach(function (icon) {
+        var button = document.createElement('button');
         button.id = icon[0];
         button.className = 'safina-icon';
         button.setAttribute('aria-label', icon[1]);
@@ -85,12 +92,17 @@
         path.setAttribute('fill-rule', 'evenodd');
         svg.appendChild(path);
         button.appendChild(svg);
-        last.insertAdjacentElement('afterend', button);
-      }
-      last = button;
-    });
-    document.getElementById('safina-home').classList.toggle('on', location.pathname === '/');
-    document.getElementById('safina-subs').classList.toggle('on', location.pathname.indexOf('/feed/subscriptions') === 0);
+        group.appendChild(button);
+      });
+      logo.insertAdjacentElement('afterend', group);
+    }
+    // The open search field needs the same space.
+    var search = document.querySelector('header yt-searchbox');
+    group.classList.toggle('searching', !!search && search.offsetWidth > 0);
+    function mark(id, on) { document.getElementById(id).classList.toggle('on', on); }
+    mark('safina-home', location.pathname === '/');
+    mark('safina-subs', location.pathname.indexOf('/feed/subscriptions') === 0);
+    mark('safina-library', /^\/feed\/(library|you|history|playlists)/.test(location.pathname));
   }
 
   /* ---------------- Shorts: one at a time, from the list they were opened in ---------------- */
@@ -145,11 +157,13 @@
   /* ---------------- taps ---------------- */
 
   document.addEventListener('click', function (e) {
+    setTimeout(addIcons, 60);
     var target = e.target && e.target.closest ? e.target : null;
     if (!target) return;
     function stop() { e.preventDefault(); e.stopImmediatePropagation(); }
     if (target.closest('#safina-gear')) { stop(); location.href = 'safina://media'; return; }
     var goTo = target.closest('#safina-home') ? '/'
+      : target.closest('#safina-library') ? '/feed/library'
       : target.closest('#safina-subs, ytm-home-logo, #home-icon, .mobile-topbar-logo') ? '/feed/subscriptions' : null;
     if (goTo) {
       stop();
@@ -172,22 +186,26 @@
     }
   }, true);
 
-  /* ---------------- video ads: silenced and jumped to their end ---------------- */
+  /* ---------------- video ads that got past noads.js: silenced and jumped to their end ---------------- */
 
-  var inAd = false, wasMuted = false;
+  var inAd = false, wasMuted = false, speed = 1;
   function skipAd() {
     var player = document.querySelector('.html5-video-player');
     var video = player && player.querySelector('video');
     if (!video) return;
     if (player.classList.contains('ad-showing') || player.classList.contains('ad-interrupting')) {
-      if (!inAd) { inAd = true; wasMuted = video.muted; }
+      if (!inAd) { inAd = true; wasMuted = video.muted; speed = video.playbackRate; }
       video.muted = true;
       var skip = player.querySelector('.ytp-ad-skip-button, .ytp-ad-skip-button-modern, .ytp-skip-ad-button');
       if (skip) skip.click();
-      if (isFinite(video.duration) && video.currentTime < video.duration - 0.2) video.currentTime = video.duration;
+      // Jumping to the very end leaves the player waiting for several seconds; just short of it doesn't.
+      video.playbackRate = 16;
+      if (isFinite(video.duration) && video.currentTime < video.duration - 0.5) video.currentTime = video.duration - 0.3;
+      if (video.paused) video.play();
     } else if (inAd) {
       inAd = false;
       video.muted = wasMuted;
+      video.playbackRate = speed;
     }
   }
   setInterval(skipAd, 150);
@@ -196,6 +214,7 @@
     var path = location.pathname, id = shortId(path), root = document.documentElement.classList;
     root.toggle('safina-no-search', !rules().search);
     root.toggle('safina-no-posts', !rules().posts);
+    root.toggle('safina-no-library', !rules().library);
     root.toggle('safina-no-home', !rules().home);
     root.toggle('safina-own', !!rules().shorts && isOwnList(path));
     root.toggle('safina-short', !!id);

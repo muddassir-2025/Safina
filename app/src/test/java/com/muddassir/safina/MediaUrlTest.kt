@@ -23,13 +23,15 @@ class MediaUrlTest {
 
     @Test
     fun togglesDecideWhatOpens() {
-        val none = MediaRules(search = false, home = false, shorts = false, posts = false)
+        val none = MediaRules(search = false, home = false, shorts = false, posts = false, library = false)
         mapOf(
             "https://m.youtube.com/results?search_query=a" to none.copy(search = true),
             "https://m.youtube.com/" to none.copy(home = true),
             "https://m.youtube.com/shorts/abc?feature=x" to none.copy(shorts = true),
             "https://m.youtube.com/post/abc" to none.copy(posts = true),
-            "https://m.youtube.com/@channel/posts" to none.copy(posts = true)
+            "https://m.youtube.com/@channel/posts" to none.copy(posts = true),
+            "https://m.youtube.com/feed/library" to none.copy(library = true),
+            "https://m.youtube.com/playlist?list=WL" to none.copy(library = true)
         ).forEach { (url, on) ->
             assertNull(url, safeMediaUrl(url, none))
             assertEquals(url, safeMediaUrl(url, on))
