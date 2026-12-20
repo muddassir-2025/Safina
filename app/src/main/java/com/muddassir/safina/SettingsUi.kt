@@ -61,6 +61,7 @@ fun SettingsScreen(
     onToggleVibration: () -> Unit,
     darkMode: Boolean,
     onToggleDarkMode: () -> Unit,
+    onChooseHomeCards: () -> Unit,
     developerMode: Boolean,
     onToggleDeveloperMode: () -> Unit,
     onOpenProtection: () -> Unit,
@@ -147,6 +148,13 @@ fun SettingsScreen(
                         "Neutral deep black and grey; warmth tints light mode only",
                         darkMode,
                         onToggleDarkMode
+                    )
+                    Divider()
+                    SettingsActionRow(
+                        title = "Home screen",
+                        subtitle = "Choose which cards are on Home",
+                        action = "Choose",
+                        onClick = onChooseHomeCards
                     )
                     Divider()
                     Column(Modifier.padding(horizontal = 20.dp, vertical = 16.dp)) {

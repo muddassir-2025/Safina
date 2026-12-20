@@ -1,5 +1,7 @@
 package com.muddassir.safina
 
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material3.TextButton
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -90,6 +92,13 @@ internal fun homeCard(collection: DisplayCollection, pick: StoredPassage?, lastR
     )
 }
 
+internal const val REPOSITORY_TEXT = "Read what others have written, and publish your own."
+internal const val REPOSITORY_ICON = "world"
+internal const val REPOSITORY_ACCENT = "#4F8A8B"
+internal const val DIARY_TEXT = "Write privately. Everything stays on this phone."
+internal const val DIARY_ICON = "history"
+internal const val DIARY_ACCENT = "#B5654A"
+
 /** Widget-sized card: title, what it would open, and where that comes from. */
 @Composable
 private fun HomeDestination(card: HomeCard, onClick: () -> Unit) {
@@ -147,6 +156,9 @@ private fun HomeDestination(card: HomeCard, onClick: () -> Unit) {
 internal fun HomeScreen(
     quranState: QuranHubState,
     cards: List<HomeCard>,
+    /** Whether the user keeps a card here. */
+    shows: (String) -> Boolean,
+    onChooseCards: () -> Unit,
     recentZikr: Zikr?,
     recentCount: Int,
     uploaded: List<HtmlSceneMeta>,
@@ -213,25 +225,18 @@ internal fun HomeScreen(
             Modifier
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = LocalBottomBarSpace.current + 16.dp)
+                .padding(top = 12.dp, bottom = LocalBottomBarSpace.current + 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
-            Spacer(Modifier.height(12.dp))
-            HomeDestination(quranCard) { onOpenQuran() }
-            cards.forEach { card ->
-                Spacer(Modifier.height(16.dp))
-                HomeDestination(card) { onOpenCard(card) }
-            }
-            Spacer(Modifier.height(16.dp))
-            HomeDestination(
-                HomeCard("Public Repository", "Read what others have written, and publish your own.", icon = "world", accent = "#4F8A8B")
+            if (shows(QURAN_CARD)) HomeDestination(quranCard) { onOpenQuran() }
+            cards.forEach { card -> HomeDestination(card) { onOpenCard(card) } }
+            if (shows(REPOSITORY_CARD)) HomeDestination(
+                HomeCard("Public Repository", REPOSITORY_TEXT, icon = REPOSITORY_ICON, accent = REPOSITORY_ACCENT)
             ) { onOpenRepository() }
-            Spacer(Modifier.height(16.dp))
-            HomeDestination(
-                HomeCard("Daily Diary", "Write privately. Everything stays on this phone.", icon = "history", accent = "#B5654A")
+            if (shows(DIARY_CARD)) HomeDestination(
+                HomeCard("Daily Diary", DIARY_TEXT, icon = DIARY_ICON, accent = DIARY_ACCENT)
             ) { onOpenDiary() }
-
-            Spacer(Modifier.height(16.dp))
-            if (recentZikr != null) {
+            if (shows(DHIKR_CARD)) { if (recentZikr != null) {
                 val progress = if (recentZikr.target <= 0) 0f
                 else (recentCount.toFloat() / recentZikr.target).coerceIn(0f, 1f)
                 Box(
@@ -316,6 +321,11 @@ internal fun HomeScreen(
                 HomeDestination(
                     HomeCard("Dhikr", "Open the Dhikr tab to choose your first dhikr.")
                 ) { onOpenDhikr() }
+            } }
+            TextButton(onClick = onChooseCards, modifier = Modifier.align(Alignment.CenterHorizontally)) {
+                Icon(Icons.Filled.Tune, contentDescription = null, tint = SafinaMuted, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("Choose cards", fontSize = 14.sp, color = SafinaMuted, fontWeight = FontWeight.Medium)
             }
         }
     }

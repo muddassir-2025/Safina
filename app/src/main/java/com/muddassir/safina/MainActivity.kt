@@ -1,5 +1,6 @@
 package com.muddassir.safina
 
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.navigationBars
 import android.content.Context
@@ -156,10 +157,13 @@ fun ZikrApp() {
         indexed = true
         syncContent()
     }
-    LaunchedEffect(tree, currentTab, indexed) {
+    val homeChoices = remember { HomeChoices(context) }
+    var homeCardsOpen by remember { mutableStateOf(false) }
+    val libraryState = rememberLazyListState()
+    LaunchedEffect(tree, currentTab, indexed, homeChoices.chosen) {
         val library = tree ?: return@LaunchedEffect
         if (currentTab != AppTab.Home) return@LaunchedEffect
-        val shown = library.collections.filter { it.showOnHome }.map { it.display() }
+        val shown = library.collections.filter { homeChoices.shows(categoryCard(it.slug), it.showOnHome) }.map { it.display() }
         val kept = homePicks.second.takeIf { homePicks.first == library.version }.orEmpty()
         val picks = buildMap {
             shown.forEach { c -> (kept[c.slug] ?: contentRepo.randomPassage(c.slug))?.let { put(c.slug, it) } }
@@ -448,6 +452,8 @@ fun ZikrApp() {
                                 HomeScreen(
                                     quranState = quranState,
                                     cards = homeCards,
+                                    shows = { key -> homeChoices.shows(key, homeOptions(null).first { it.key == key }.byDefault) },
+                                    onChooseCards = { homeCardsOpen = true },
                                     recentZikr = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } },
                                     recentCount = lastUsedZikrId?.let { id -> cards.firstOrNull { it.id == id } }?.let { counts[it.id] ?: it.count } ?: 0,
                                     uploaded = uploaded,
@@ -479,6 +485,9 @@ fun ZikrApp() {
                                     quranState.closeSurah()
                                     quranBrowseOpen = true
                                 },
+                                onOpenRepository = { screen = AppScreen.Repository },
+                                onOpenDiary = { screen = AppScreen.Diary },
+                                libraryState = libraryState,
                                 request = readRequest,
                                 onRequestHandled = { readRequest = null },
                                 onReturn = {
@@ -731,6 +740,10 @@ fun ZikrApp() {
             )
         }
 
+        if (homeCardsOpen) {
+            HomeCardsSheet(homeOptions(tree), homeChoices, onDismiss = { homeCardsOpen = false })
+        }
+
         if (settingsOpen) {
             SettingsScreen(
                 quranState = quranState,
@@ -752,6 +765,7 @@ fun ZikrApp() {
                     com.muddassir.safina.quran.widget.QuranReminderWidgetProvider
                         .refreshAllWidgets(context)
                 },
+                onChooseHomeCards = { homeCardsOpen = true },
                 developerMode = devModePref,
                 onToggleDeveloperMode = {
                     devModePref = !devModePref

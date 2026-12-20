@@ -1,5 +1,6 @@
 package com.muddassir.safina
 
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
@@ -19,7 +20,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -127,6 +127,10 @@ internal fun ReadHost(
     repo: ContentRepository,
     manageMode: Boolean,
     onOpenQuran: () -> Unit,
+    onOpenRepository: () -> Unit,
+    onOpenDiary: () -> Unit,
+    /** Kept outside, so coming back from a page that isn't in Read finds the same place. */
+    libraryState: LazyListState,
     request: ReadRequest?,
     onRequestHandled: () -> Unit,
     onReturn: () -> Unit,
@@ -224,6 +228,9 @@ internal fun ReadHost(
                     collections = collections,
                     admin = admin.takeIf { manageMode },
                     onOpenQuran = onOpenQuran,
+                    onOpenRepository = onOpenRepository,
+                    onOpenDiary = onOpenDiary,
+                    listState = libraryState,
                     onOpenCategory = { route = ReadRoute.Category(it.slug) }
                 )
 
@@ -324,6 +331,9 @@ private fun LibraryScreen(
     collections: List<DisplayCollection>?,
     admin: AdminContentState?,
     onOpenQuran: () -> Unit,
+    onOpenRepository: () -> Unit,
+    onOpenDiary: () -> Unit,
+    listState: LazyListState,
     onOpenCategory: (DisplayCollection) -> Unit
 ) {
     var creating by remember { mutableStateOf(false) }
@@ -360,7 +370,6 @@ private fun LibraryScreen(
         if (admin != null) AdminDraftBar(admin)
         val shown = remember(collections, canEdit) { collections.orEmpty().filter { canEdit || it.showOnRead } }
         val ids = remember(shown) { shown.map { it.id } }
-        val listState = rememberLazyListState()
         val reorder = rememberDragReorder(listState, ids)
         LazyColumn(
             Modifier.fillMaxSize(),
@@ -404,6 +413,10 @@ private fun LibraryScreen(
                     }
                 }
             }
+            item(key = "repository") {
+                CategoryCard("Public Repository", REPOSITORY_TEXT, REPOSITORY_ICON, REPOSITORY_ACCENT, onClick = onOpenRepository)
+            }
+            item(key = "diary") { CategoryCard("Daily Diary", DIARY_TEXT, DIARY_ICON, DIARY_ACCENT, onClick = onOpenDiary) }
         }
     }
 
