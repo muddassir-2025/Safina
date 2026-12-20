@@ -70,6 +70,7 @@ fun SettingsScreen(
 ) {
     val context = LocalContext.current
     val hadithStore = remember { HadithStore(context) }
+    val contentRepo = remember { ContentRepository(context) }
     var hadithEnabled by remember { mutableStateOf(hadithStore.enabled) }
     var hadithInterval by remember { mutableStateOf(hadithStore.intervalHours) }
     var quranEnabled by remember { mutableStateOf(quranState.quranNotificationsEnabled) }
@@ -316,6 +317,43 @@ fun SettingsScreen(
                             )
                         }
                     }
+                }
+
+                SettingsSection("Diagnostics") {
+                    SettingsActionRow(
+                        title = "Signed-in email",
+                        subtitle = CloudSession.profile?.email ?: CloudSession.emailUser ?: "Not signed in",
+                        action = "",
+                        onClick = {}
+                    )
+                    Divider()
+                    SettingsActionRow(
+                        title = "Admin",
+                        subtitle = if (CloudSession.isAdmin || AdminSession.active) "yes" else "no",
+                        action = "",
+                        onClick = {}
+                    )
+                    Divider()
+                    SettingsActionRow(
+                        title = "API base URL",
+                        subtitle = Api.baseUrl,
+                        action = "",
+                        onClick = {}
+                    )
+                    Divider()
+                    SettingsActionRow(
+                        title = "Content version",
+                        subtitle = contentRepo.cachedContentVersion().toString(),
+                        action = "",
+                        onClick = {}
+                    )
+                    Divider()
+                    SettingsActionRow(
+                        title = "Last sync",
+                        subtitle = if (contentRepo.lastSyncAt == 0L) "Never" else java.text.DateFormat.getDateTimeInstance().format(java.util.Date(contentRepo.lastSyncAt)),
+                        action = "",
+                        onClick = {}
+                    )
                 }
 
                 Spacer(Modifier.height(28.dp))

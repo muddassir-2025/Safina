@@ -2,7 +2,12 @@ package com.muddassir.safina
 
 import android.content.Context
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -17,7 +22,9 @@ data class ContentDocMeta(
     val title: String,
     val excerpt: String,
     val sortOrder: Int,
-    val version: Int
+    val version: Int,
+    val contentHash: String = "",
+    val entryCount: Int = 0
 )
 
 data class ContentCategory(
@@ -170,7 +177,9 @@ private fun parseCategory(o: JSONObject): ContentCategory {
                 title = o2.str("title"),
                 excerpt = o2.str("excerpt"),
                 sortOrder = o2.int("sortOrder"),
-                version = o2.int("version", 1)
+                version = o2.int("version", 1),
+                contentHash = o2.str("contentHash"),
+                entryCount = o2.int("entryCount", 0)
             )
         }
     )
@@ -282,9 +291,18 @@ fun titleFromMarkdown(markdown: String, fileName: String): String {
 
 class ContentRepository(private val context: Context) {
 
+    private companion object {
+        val syncMutex = Mutex()
+    }
+
     private val prefs = context.getSharedPreferences("content_cache", Context.MODE_PRIVATE)
+    private val database = ContentDatabase(context)
     private val treeFile = File(context.filesDir, "content_tree.json")
     private val docsDir = File(context.filesDir, "content_docs").apply { mkdirs() }
+
+    val lastSyncAt: Long get() = prefs.getLong("last_sync_at", 0L)
+
+    fun cachedContentVersion(): Int = cachedTree()?.version ?: 0
 
     fun cachedTree(): ContentTree? = runCatching {
         if (!treeFile.exists()) null else parseContentTree(JSONObject(treeFile.readText()))
@@ -295,22 +313,42 @@ class ContentRepository(private val context: Context) {
     }
 
     suspend fun fetchTree(token: String?): ContentTree = withContext(Dispatchers.IO) {
-        val base = try {
-            val root = Api.requestJson("GET", "/content/collections", token = token)
-                ?: throw ApiException(0, "Empty response")
-            val tree = parseContentTree(root)
-            saveTreeString(root.toString())
-            tree
-        } catch (e: ApiException) {
-            if (e.status == 304) {
-                cachedTree() ?: ContentTree(1, emptyList())
-            } else {
+        val base = syncMutex.withLock {
+            try {
+                val root = Api.requestJson("GET", "/content/manifest", token = token)
+                    ?: throw ApiException(0, "Empty response")
+                val tree = parseContentTree(root)
+                saveTreeString(root.toString())
+                syncDocuments(tree, token)
+                prefs.edit().putLong("last_sync_at", System.currentTimeMillis()).apply()
+                tree
+            } catch (_: Exception) {
                 cachedTree() ?: ContentTree(1, emptyList())
             }
-        } catch (e: Exception) {
-            cachedTree() ?: ContentTree(1, emptyList())
         }
-        withBundledHadith(base)
+        val merged = withBundledHadith(base)
+        BundledHadith.docs(context).forEach { bundled ->
+            if (database.documentMeta(bundled.id) == null) {
+                val doc = bundled.toContentDocument()
+                database.upsertDocument(doc, parseHadithItems(doc.content))
+            }
+        }
+        merged
+    }
+
+    private suspend fun syncDocuments(tree: ContentTree, token: String?) {
+        val changed = tree.collections
+            .flatMap { it.categories }
+            .flatMap { it.documents }
+            .filter { meta ->
+                val local = database.documentMeta(meta.id)
+                local == null || local.first != meta.contentHash || local.second != meta.version
+            }
+        coroutineScope {
+            changed.map { meta ->
+                async { runCatching { fetchDocument(meta.id, token, force = true) } }
+            }.awaitAll()
+        }
     }
 
     /** Adds the bundled Hadith chapters when the server has no published Hadith docs yet. */
@@ -348,16 +386,16 @@ class ContentRepository(private val context: Context) {
 
     suspend fun fetchDocument(id: String, token: String?, force: Boolean = false): ContentDocument =
         withContext(Dispatchers.IO) {
-            BundledHadith.doc(context, id)?.let { doc ->
-                return@withContext doc.toContentDocument()
-            }
             if (!force) {
+                database.document(id)?.let { return@withContext it }
                 cachedDocument(id)?.let { if (it.content.isNotEmpty()) return@withContext it }
             }
             try {
                 val root = Api.requestJson("GET", "/content/documents/${android.net.Uri.encode(id)}", token = token)
                     ?: throw ApiException(0, "Empty response")
-                val doc = parseContentDocument(root.getJSONObject("document"))
+                val documentJson = root.getJSONObject("document")
+                val doc = parseContentDocument(documentJson)
+                database.upsertDocument(doc, parseHadithItems(doc.content), documentJson.str("contentHash"))
                 runCatching { docFile(id).writeText(JSONObject().apply {
                     put("id", doc.id)
                     put("title", doc.title)
@@ -373,24 +411,39 @@ class ContentRepository(private val context: Context) {
                 }.toString()) }
                 doc
             } catch (e: Exception) {
-                cachedDocument(id) ?: throw e
+                database.document(id) ?: cachedDocument(id) ?: BundledHadith.doc(context, id)?.toContentDocument() ?: throw e
             }
         }
 
     /* ---------------- per-Hadith bookmarks (local) ---------------- */
 
-    private fun hadithBookmarkKey(docId: String, number: Int): String = "$docId#hadith-$number"
-
     fun isHadithBookmarked(docId: String, number: Int): Boolean =
-        hadithBookmarkKey(docId, number) in
-            (prefs.getStringSet("hadith_bookmark_keys", emptySet()) ?: emptySet())
+        database.isBookmarked(docId, number)
 
     fun setHadithBookmarked(docId: String, number: Int, bookmarked: Boolean) {
-        val ids = (prefs.getStringSet("hadith_bookmark_keys", emptySet()) ?: emptySet()).toMutableSet()
-        val key = hadithBookmarkKey(docId, number)
-        if (bookmarked) ids.add(key) else ids.remove(key)
-        prefs.edit().putStringSet("hadith_bookmark_keys", ids).apply()
+        database.setBookmarked(docId, number, bookmarked)
     }
+
+    fun localHadithEntries(collectionSlug: String): List<LocalContentEntry> =
+        database.entries(collectionSlug)
+
+
+    fun randomLocalHadith(collectionSlug: String): LocalContentEntry? {
+        database.randomEntry(collectionSlug)?.let { return it }
+        if (collectionSlug != BundledHadith.COLLECTION_SLUG) return null
+        val doc = BundledHadith.random(context) ?: return null
+        val item = parseHadithItems(doc.content).randomOrNull() ?: return null
+        return LocalContentEntry(
+            docId = doc.id,
+            categoryId = doc.categoryId,
+            chapterTitle = doc.categoryTitle,
+            number = item.number,
+            excerpt = item.excerpt,
+            plainText = item.plainText
+        )
+    }
+    fun searchLocalEntries(collectionSlug: String, query: String): List<LocalContentEntry> =
+        database.searchEntries(query, collectionSlug)
 
     /* ---------------- bookmarks (local-first, synced when signed in) ---------------- */
 
@@ -460,10 +513,14 @@ class ContentRepository(private val context: Context) {
     /* ---------------- random content (reminders / widget) ---------------- */
 
     suspend fun randomContent(collectionSlug: String): ContentDocument? = withContext(Dispatchers.IO) {
+        database.randomDocument(collectionSlug)?.let { return@withContext it }
         try {
-            val root = Api.requestJson("GET", "/content/random?collection=${android.net.Uri.encode(collectionSlug)}")
+            val root = Api.requestJson("GET", "/content/random?collection=" + android.net.Uri.encode(collectionSlug))
                 ?: return@withContext null
-            parseContentDocument(root.getJSONObject("document"))
+            val documentJson = root.getJSONObject("document")
+            val doc = parseContentDocument(documentJson)
+            database.upsertDocument(doc, parseHadithItems(doc.content), documentJson.str("contentHash"))
+            doc
         } catch (_: Exception) {
             if (collectionSlug == BundledHadith.COLLECTION_SLUG) {
                 BundledHadith.random(context)?.toContentDocument()

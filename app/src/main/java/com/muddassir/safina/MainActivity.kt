@@ -450,7 +450,7 @@ fun ZikrApp() {
                                     thumbVersion = thumbVersion,
                                     onOpenQuran = { quranExpanded = true },
                                     onOpenCollection = { slug ->
-                                        readCollectionRequest = slug
+                                        readCollectionRequest = if (slug == "hadith") "hadith:random" else slug
                                         currentTab = AppTab.Read
                                     },
                                     onOpenZikr = { z ->

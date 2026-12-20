@@ -9,10 +9,12 @@ import {
   contentCollections,
   contentDocuments,
   contentDrafts,
+  contentEntries,
   contentMeta,
 } from "./db/schema.js";
 import { bearer, verifyUserToken } from "./auth.js";
 import { rateLimit, userKey } from "./rate.js";
+import { parseContentEntries } from "./contentParser.js";
 
 type Vars = { userId?: string; userEmail?: string; adminEmail?: string };
 type Ctx = Context<{ Variables: Vars }>;
@@ -91,6 +93,8 @@ type DocumentMeta = {
   excerpt: string;
   sortOrder: number;
   version: number;
+  contentHash: string;
+  entryCount: number;
 };
 
 type CategoryTree = {
@@ -204,8 +208,27 @@ async function getVersion(): Promise<number> {
   return rows[0]?.version ?? 1;
 }
 
+let parsedEntriesReady = false;
+
+async function ensureParsedEntries() {
+  if (parsedEntriesReady) return;
+  const rows = await db.select().from(contentDocuments);
+  for (const doc of rows) {
+    const entries = parseContentEntries(doc.content);
+    const hash = createHash("sha256").update(doc.content).digest("hex");
+    const changed = doc.contentHash !== hash || doc.entryCount !== entries.length
+    if (changed) {
+      await db.update(contentDocuments).set({ contentHash: hash, entryCount: entries.length }).where(eq(contentDocuments.id, doc.id));
+      await db.delete(contentEntries).where(eq(contentEntries.documentId, doc.id));
+      if (entries.length) await db.insert(contentEntries).values(entries.map((entry) => ({ documentId: doc.id, ...entry })));
+    }
+  }
+  parsedEntriesReady = true;
+}
+
 /** Published tree, metadata only (no markdown bodies). */
 async function buildPublishedTree(): Promise<{ version: number; collections: CollectionTree[] }> {
+  await ensureParsedEntries();
   const [collections, categories, documents, version] = await Promise.all([
     db.select().from(contentCollections).orderBy(asc(contentCollections.sortOrder), asc(contentCollections.createdAt)),
     db.select().from(contentCategories).orderBy(asc(contentCategories.sortOrder), asc(contentCategories.createdAt)),
@@ -222,6 +245,8 @@ async function buildPublishedTree(): Promise<{ version: number; collections: Col
       excerpt: doc.excerpt,
       sortOrder: doc.sortOrder,
       version: doc.version,
+      contentHash: doc.contentHash,
+      entryCount: doc.entryCount,
     });
     docsByCategory.set(doc.categoryId, list);
   }
@@ -506,8 +531,11 @@ async function applySnapshot(
         keepDocumentIds.add(doc.id);
         const old = existingDocsById.get(doc.id);
         const excerpt = markdownExcerpt(doc.content);
+        const contentHash = createHash("sha256").update(doc.content).digest("hex");
+        const entries = parseContentEntries(doc.content);
         if (old) {
           const changed =
+            old.contentHash !== contentHash ||
             old.title !== doc.title ||
             old.content !== doc.content ||
             old.categoryId !== cat.id ||
@@ -524,6 +552,8 @@ async function applySnapshot(
               excerpt,
               sortOrder: doc.sortOrder,
               version: changed ? old.version + 1 : old.version,
+              contentHash,
+              entryCount: entries.length,
               updatedAt: changed ? now : old.updatedAt,
             })
             .where(eq(contentDocuments.id, doc.id));
@@ -537,6 +567,8 @@ async function applySnapshot(
             excerpt,
             sortOrder: doc.sortOrder,
             version: 1,
+            contentHash,
+            entryCount: entries.length,
           });
         }
       }
@@ -573,6 +605,8 @@ function documentJson(row: {
   collectionId: string;
   collectionSlug: string | null;
   collectionTitle: string | null;
+  contentHash: string;
+  entryCount: number;
 }) {
   return {
     id: row.id,
@@ -586,6 +620,8 @@ function documentJson(row: {
     collectionId: row.collectionId,
     collectionSlug: row.collectionSlug ?? "",
     collectionTitle: row.collectionTitle ?? "",
+    contentHash: row.contentHash,
+    entryCount: row.entryCount,
   };
 }
 
@@ -596,8 +632,16 @@ function documentJson(row: {
 export function registerContentRoutes(app: Hono<any>) {
   /* ---------------- public content ---------------- */
 
+  app.get("/content/manifest", async (c: Ctx) => {
+    await ensureSeed();
+    parsedEntriesReady = false;
+    const tree = await buildPublishedTree();
+    return c.json({ version: tree.version, items: tree.collections });
+  });
+
   app.get("/content/collections", async (c: Ctx) => {
     await ensureSeed();
+    parsedEntriesReady = false;
     const tree = await buildPublishedTree();
     const hash = createHash("sha1");
     hash.update(`v${tree.version};`);
@@ -635,6 +679,8 @@ export function registerContentRoutes(app: Hono<any>) {
         collectionId: contentDocuments.collectionId,
         collectionSlug: contentCollections.slug,
         collectionTitle: contentCollections.title,
+         contentHash: contentDocuments.contentHash,
+         entryCount: contentDocuments.entryCount,
       })
       .from(contentDocuments)
       .leftJoin(contentCategories, eq(contentCategories.id, contentDocuments.categoryId))
@@ -652,7 +698,8 @@ export function registerContentRoutes(app: Hono<any>) {
         .limit(1);
       isBookmarked = marks.length > 0;
     }
-    return c.json({ document: documentJson(row), isBookmarked });
+    const entries = await db.select().from(contentEntries).where(eq(contentEntries.documentId, id)).orderBy(asc(contentEntries.number));
+    return c.json({ document: { ...documentJson(row), entries }, isBookmarked });
   });
 
   app.get("/content/random", async (c: Ctx) => {
@@ -670,6 +717,8 @@ export function registerContentRoutes(app: Hono<any>) {
         collectionId: contentDocuments.collectionId,
         collectionSlug: contentCollections.slug,
         collectionTitle: contentCollections.title,
+        contentHash: contentDocuments.contentHash,
+        entryCount: contentDocuments.entryCount,
       })
       .from(contentDocuments)
       .innerJoin(contentCollections, eq(contentCollections.id, contentDocuments.collectionId))
@@ -916,6 +965,7 @@ export function registerContentRoutes(app: Hono<any>) {
       // Audit failure must not undo a successful publish.
     }
 
+    parsedEntriesReady = false;
     const tree = await buildPublishedTree();
     return c.json({ version: result.version, items: tree.collections });
   });
@@ -924,6 +974,7 @@ export function registerContentRoutes(app: Hono<any>) {
   // collection/category/document operations described in the plan.
   app.get("/admin/content/collections", async (c: Ctx) => {
     await ensureSeed();
+    parsedEntriesReady = false;
     const tree = await buildPublishedTree();
     return c.json({ version: tree.version, items: tree.collections });
   });

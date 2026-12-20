@@ -1,12 +1,17 @@
 package com.muddassir.safina
 
 import android.annotation.SuppressLint
+import android.app.Dialog
+import android.graphics.Color
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
+import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.WebResourceRequest
+import android.webkit.WebChromeClient
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import androidx.activity.compose.BackHandler
@@ -14,23 +19,34 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import android.widget.FrameLayout
 
-private const val SUBSCRIPTIONS_URL = "https://m.youtube.com/feed/subscriptions"
-private const val YOUTUBE_HOST = "m.youtube.com"
+private const val SUBSCRIPTIONS_URL = "https://www.youtube.com/feed/subscriptions"
+private const val YOUTUBE_HOST = "www.youtube.com"
 
 /**
  * Returns the safe destination URL for a navigation request, or null to block it.
  *
  * Allowed:
- *  - Subscriptions feed and account/profile pages on YouTube mobile
+ *  - Subscriptions feed and account/profile pages on YouTube
  *  - Individual videos (`/watch`) and single Shorts (rewritten to `/watch?v=…`
  *    so the vertical Shorts feed can never be swiped into)
  *  - Google sign-in / account hosts needed to sign in and switch accounts
  *
- * Everything else (YouTube Home, Search, Explore, Trending, channels, playlists,
- * external sites) is blocked.
+ * Everything else (YouTube Home, Search, Explore, Trending and external sites)
+ * is blocked. Channel pages are allowed because they are reached from the
+ * subscriptions feed and contain the subscribed channel's Videos and Posts.
  */
 internal fun safeMediaUrl(raw: String?): String? {
     val uri = runCatching { Uri.parse(raw) }.getOrNull() ?: return null
@@ -51,6 +67,10 @@ internal fun safeMediaUrl(raw: String?): String? {
                 val id = path.removePrefix("/shorts/").substringBefore('/').substringBefore('?')
                 if (id.isBlank()) null else "https://$YOUTUBE_HOST/watch?v=$id"
             }
+            path == "/feed/channels" || path.startsWith("/feed/channels/") ||
+                path.startsWith("/@") || path.startsWith("/channel/") ||
+                path.startsWith("/c/") || path.startsWith("/user/") ->
+                "https://$YOUTUBE_HOST$path" + (uri.query?.let { "?$it" } ?: "")
             // Account/profile pages, sign-in and sign-out.
             path.startsWith("/post/") ||
                 path == "/feed/you" || path.startsWith("/feed/you/") ||
@@ -75,6 +95,13 @@ internal fun safeMediaUrl(raw: String?): String? {
     return null
 }
 
+private fun isAllowedShortsSource(raw: String): Boolean {
+    val path = runCatching { Uri.parse(raw).path.orEmpty() }.getOrDefault("")
+    return path == "/feed/subscriptions" || path == "/feed/channels" ||
+        path.startsWith("/@") || path.startsWith("/channel/") ||
+        path.startsWith("/c/") || path.startsWith("/user/")
+}
+
 private val CLEANUP_JS = """
 (function() {
   if (window.__safinaMediaClean) return;
@@ -86,6 +113,7 @@ private val CLEANUP_JS = """
     '/* Hide recommendation shelves, related videos, comments and end screens */',
     'ytm-watch-next-secondary-results-renderer,',
     'ytd-watch-next-secondary-results-renderer,',
+    'ytd-watch-flexy #secondary,',
     'ytm-item-section-renderer[section-identifier="related"],',
     'ytm-item-section-renderer[section-identifier="watch-next-secondary-results"],',
     'ytm-reel-shelf-renderer, ytm-shorts-lockup-view-model, ytm-shorts-shelf-renderer,',
@@ -96,6 +124,11 @@ private val CLEANUP_JS = """
     '.ytp-ce-element, .ytp-endscreen-content, .ytp-pause-overlay { display: none !important; }',
     '/* Only Subscriptions + account: hide YouTube bottom nav and search entry points */',
     'ytm-pivot-bar-renderer, ytm-pivot-bar-item-renderer,',
+    'ytd-guide-entry-renderer a[href="/"], ytd-guide-entry-renderer a[href^="/feed/home"],',
+    'ytd-guide-entry-renderer a[href^="/feed/explore"], ytd-guide-entry-renderer a[href^="/shorts"],',
+    'ytd-guide-entry-renderer a[href^="/results"], ytd-mini-guide-entry-renderer a[href="/"],',
+    'ytd-mini-guide-entry-renderer a[href^="/shorts"], ytd-mini-guide-entry-renderer a[href^="/results"],',
+    'ytd-searchbox, ytd-topbar-logo,',
     'ytm-search-button-renderer, ytm-searchbox, ytm-search-history,',
     'button[aria-label*="Search" i], a[aria-label*="Search" i],',
     'a[href^="/results"], ytm-mobile-topbar-renderer a[href="/"],',
@@ -120,10 +153,15 @@ private val CLEANUP_JS = """
       var a = e.target && e.target.closest ? e.target.closest('a[href]') : null;
       if (!a) return;
       var u = new URL(a.href, location.href);
-      if (u.hostname.replace(/^www\./, '').replace(/^m\./, '') === 'youtube.com') {
+        if (u.hostname.replace(/^www\./, '').replace(/^m\./, '') === 'youtube.com') {
         if (u.pathname.indexOf('/shorts/') === 0) {
           var id = u.pathname.split('/')[2];
-          if (id) { e.preventDefault(); e.stopPropagation(); location.href = 'https://m.youtube.com/watch?v=' + id; }
+          var source = location.pathname;
+          var allowedSource = source === '/feed/subscriptions' || source === '/feed/channels' ||
+            source.indexOf('/@') === 0 || source.indexOf('/channel/') === 0 ||
+            source.indexOf('/c/') === 0 || source.indexOf('/user/') === 0;
+          if (id && allowedSource) { e.preventDefault(); e.stopPropagation(); location.href = 'https://www.youtube.com/watch?v=' + id; }
+          else if (id) { e.preventDefault(); e.stopPropagation(); }
         } else if (['/results', '/feed/home', '/feed/explore', '/feed/trending', '/'].indexOf(u.pathname) >= 0) {
           e.preventDefault(); e.stopPropagation();
         }
@@ -139,6 +177,9 @@ private val CLEANUP_JS = """
  */
 class MediaWebState(private val context: Context) {
     private var webView: WebView? = null
+    private var customView: View? = null
+    private var customViewCallback: WebChromeClient.CustomViewCallback? = null
+    private var customViewDialog: Dialog? = null
     var currentUrl: String = SUBSCRIPTIONS_URL
         private set
     var canGoBack: Boolean = false
@@ -170,8 +211,49 @@ class MediaWebState(private val context: Context) {
             allowContentAccess = false
             setGeolocationEnabled(false)
             setSupportZoom(false)
-            // Present as mobile Chrome rather than an embedded WebView marker.
-            userAgentString = userAgentString.replace("; wv", "")
+            // YouTube serves a broken shell to Android WebViews that advertise
+            // the `wv` marker or the old Version/4.0 browser token. Match the
+            // working BrowserSession configuration used by urlblocker2.
+            userAgentString = userAgentString
+                .replace(Regex(";\\s*wv\\)"), ")")
+                .replace("Version/4.0 ", "")
+            loadsImagesAutomatically = true
+            mixedContentMode = android.webkit.WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            builtInZoomControls = true
+            displayZoomControls = false
+            if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                safeBrowsingEnabled = true
+            }
+        }
+        view.isVerticalScrollBarEnabled = true
+        view.overScrollMode = View.OVER_SCROLL_NEVER
+        view.isScrollbarFadingEnabled = true
+        view.webChromeClient = object : WebChromeClient() {
+            override fun onShowCustomView(view: View, callback: CustomViewCallback) {
+                if (customView != null) {
+                    callback.onCustomViewHidden()
+                    return
+                }
+                val dialog = Dialog(context, android.R.style.Theme_Black_NoTitleBar_Fullscreen)
+                val container = FrameLayout(context).apply {
+                    setBackgroundColor(Color.BLACK)
+                    addView(view, FrameLayout.LayoutParams(
+                        FrameLayout.LayoutParams.MATCH_PARENT,
+                        FrameLayout.LayoutParams.MATCH_PARENT
+                    ))
+                }
+                dialog.setContentView(container)
+                dialog.window?.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+                dialog.setOnDismissListener { exitCustomView(notify = true) }
+                customView = view
+                customViewCallback = callback
+                customViewDialog = dialog
+                dialog.show()
+            }
+
+            override fun onHideCustomView() {
+                exitCustomView(notify = true)
+            }
         }
         view.webViewClient = object : WebViewClient() {
             private fun enforce(view: WebView, url: String?) {
@@ -180,7 +262,7 @@ class MediaWebState(private val context: Context) {
                 val safe = safeMediaUrl(raw)
                 if (safe == null) {
                     if (view.canGoBack()) view.goBack() else view.loadUrl(SUBSCRIPTIONS_URL)
-                } else if (safe != raw && !raw.contains("/shorts/")) {
+                } else if (safe != raw) {
                     view.loadUrl(safe)
                 }
             }
@@ -190,6 +272,7 @@ class MediaWebState(private val context: Context) {
                 request: WebResourceRequest
             ): Boolean {
                 val raw = request.url.toString()
+                if (raw.contains("/shorts/") && !isAllowedShortsSource(currentUrl)) return true
                 val safe = safeMediaUrl(raw)
                 if (safe == null) return true
                 if (safe != raw) {
@@ -210,7 +293,7 @@ class MediaWebState(private val context: Context) {
                 }
                 currentUrl = safe
                 canGoBack = view.canGoBack()
-                if (safe != raw && !raw.contains("/shorts/")) {
+                if (safe != raw) {
                     view.loadUrl(safe)
                 }
             }
@@ -234,7 +317,7 @@ class MediaWebState(private val context: Context) {
                 }
                 currentUrl = safe
                 canGoBack = view.canGoBack()
-                if (safe != raw && !raw.contains("/shorts/")) view.loadUrl(safe)
+                if (safe != raw) view.loadUrl(safe)
             }
         }
         view.loadUrl(SUBSCRIPTIONS_URL)
@@ -260,7 +343,33 @@ class MediaWebState(private val context: Context) {
         runCatching { CookieManager.getInstance().flush() }
     }
 
+    fun onResume() {
+        webView?.let {
+            it.onResume()
+            it.resumeTimers()
+        }
+    }
+
+    fun onPause() {
+        webView?.let {
+            it.onPause()
+            it.pauseTimers()
+        }
+    }
+
+    private fun exitCustomView(notify: Boolean) {
+        val callback = customViewCallback
+        customView = null
+        customViewCallback = null
+        customViewDialog?.let { dialog ->
+            customViewDialog = null
+            if (dialog.isShowing) dialog.dismiss()
+        }
+        if (notify) runCatching { callback?.onCustomViewHidden() }
+    }
+
     fun destroy() {
+        exitCustomView(notify = true)
         webView?.let { view ->
             runCatching {
                 flush()
@@ -277,14 +386,36 @@ class MediaWebState(private val context: Context) {
 @Composable
 fun MediaScreen(webState: MediaWebState) {
     BackHandler(enabled = true) { webState.handleBack() }
+    var webViewReady by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    LaunchedEffect(Unit) {
+        // Avoid constructing Chromium while Compose is still measuring the
+        // destination at 0x0; that leaves YouTube's 100vh viewport broken.
+        androidx.compose.runtime.withFrameNanos { }
+        androidx.compose.runtime.withFrameNanos { }
+        webViewReady = true
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> webState.onResume()
+                Lifecycle.Event.ON_PAUSE -> webState.onPause()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     Box(
         Modifier
             .fillMaxSize()
             .statusBarsPadding()
     ) {
-        AndroidView(
-            modifier = Modifier.fillMaxSize(),
-            factory = { webState.obtain() }
-        )
+        if (webViewReady) {
+            AndroidView(
+                modifier = Modifier.fillMaxSize(),
+                factory = { webState.obtain() }
+            )
+        }
     }
 }

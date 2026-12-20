@@ -777,7 +777,7 @@ private sealed interface ReaderRow {
     ) : ReaderRow
 }
 
-private val HADITH_HEADING_RE = Regex("^#####\\s+Hadith\\s+(\\d+)\\s*$")
+private val HADITH_HEADING_RE = Regex("^#{2,6}\\s+Hadith\\s+(\\d+)\\s*$", RegexOption.IGNORE_CASE)
 private val READER_SECTION_HEADING_RE = Regex("^#{1,5}\\s+.*$")
 
 private fun buildReaderRows(markdown: String): List<ReaderRow> {
@@ -835,6 +835,26 @@ private fun readerRowPlainText(row: ReaderRow): String = when (row) {
     is ReaderRow.Block -> blockPlainText(row.block)
     is ReaderRow.Hadith -> "Hadith ${row.number} ${row.plainText}"
 }
+
+internal data class HadithItem(
+    val number: Int,
+    val blocks: List<MdBlock>,
+    val plainText: String,
+    val excerpt: String
+)
+
+/** Splits a Hadith chapter document into its individual `## Hadith N` entries. */
+internal fun parseHadithItems(markdown: String): List<HadithItem> =
+    buildReaderRows(markdown).filterIsInstance<ReaderRow.Hadith>().map { row ->
+        val flat = row.plainText.replace(Regex("\\s+"), " ").trim()
+        val excerpt = if (flat.length <= 160) flat else flat.take(159).trimEnd() + "…"
+        HadithItem(
+            number = row.number,
+            blocks = row.blocks,
+            plainText = row.plainText,
+            excerpt = excerpt
+        )
+    }
 
 @Composable
 private fun HadithReaderRow(

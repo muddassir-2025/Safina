@@ -262,8 +262,15 @@ app.get("/auth/google/start", (c) => {
   const cfg = config();
   const authBase = cfg.NEON_AUTH_BASE_URL.replace(/\/$/, "");
   const redirect = c.req.query("redirect") || "safina://auth";
-  // Derive the public origin from the request so this works on any host.
-  const origin = new URL(c.req.url).origin;
+  // A proxy or function runtime can terminate TLS before forwarding to the
+  // handler, so deriving the origin from c.req.url can produce an insecure
+  // http callback. Prefer the configured public origin or forwarded headers.
+  const configuredOrigin = process.env.PUBLIC_BASE_URL?.trim();
+  const requestUrl = new URL(c.req.url);
+  const forwardedProto = c.req.header("x-forwarded-proto")?.split(",")[0]?.trim();
+  const forwardedHost = c.req.header("x-forwarded-host")?.split(",")[0]?.trim();
+  const origin = (configuredOrigin || `${forwardedProto || requestUrl.protocol.replace(":", "")}://${forwardedHost || requestUrl.host}`)
+    .replace(/\/$/, "");
   const callback = `${origin}/auth/callback?redirect=${encodeURIComponent(redirect)}`;
   // Client-side fetch so Neon Auth's session-challenge cookie is stored in the
   // browser (a server-side fetch would drop the Set-Cookie and break the

@@ -148,9 +148,26 @@ export const contentDocuments = pgTable("content_documents", {
   excerpt: text("excerpt").notNull().default(""),
   sortOrder: integer("sort_order").notNull().default(0),
   version: integer("version").notNull().default(1),
+  contentHash: text("content_hash").notNull().default(""),
+  entryCount: integer("entry_count").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
+
+export const contentEntries = pgTable(
+  "content_entries",
+  {
+    documentId: uuid("document_id").notNull().references(() => contentDocuments.id, { onDelete: "cascade" }),
+    number: integer("number").notNull(),
+    markdown: text("markdown").notNull(),
+    plainText: text("plain_text").notNull(),
+    excerpt: text("excerpt").notNull().default(""),
+    narrator: text("narrator").notNull().default(""),
+    reference: text("reference").notNull().default(""),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => ({ pk: primaryKey({ columns: [t.documentId, t.number] }) })
+);
 
 /** Single-row published version counter for the content tree. */
 export const contentMeta = pgTable("content_meta", {
