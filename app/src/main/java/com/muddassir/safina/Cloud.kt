@@ -55,16 +55,6 @@ data class CollectionInfo(val id: String?, val name: String, val count: Int = 0)
 
 data class SavedScene(val scene: PublicScene, val collectionId: String?, val removed: Boolean)
 
-data class AdminRemovedScene(val id: String, val title: String)
-
-data class AdminBlockedUser(val userId: String, val channelName: String, val email: String?)
-
-data class AdminOverview(
-    val removed: List<AdminRemovedScene>,
-    val blocked: List<AdminBlockedUser>,
-    val reports: List<ReportedScene>
-)
-
 data class RemoteDefaultScene(
     val id: String,
     val title: String,
@@ -450,35 +440,6 @@ object Api {
         Unit
     }
 
-    suspend fun adminDashboard(token: String): AdminOverview = withColdStartRetry {
-        val root = obj("GET", "/admin/dashboard", admin = token)
-            ?: throw ApiException(0, "Empty response")
-        val removedArr = root.optJSONArray("removed") ?: JSONArray()
-        val blockedArr = root.optJSONArray("blocked") ?: JSONArray()
-        val reportsArr = root.optJSONArray("reports") ?: JSONArray()
-        AdminOverview(
-            removed = (0 until removedArr.length()).map { i ->
-                val o = removedArr.getJSONObject(i)
-                AdminRemovedScene(o.optString("id"), o.optString("title"))
-            },
-            blocked = (0 until blockedArr.length()).map { i ->
-                val o = blockedArr.getJSONObject(i)
-                AdminBlockedUser(
-                    o.optString("userId"),
-                    o.optString("channelName"),
-                    o.optString("email").ifBlank { null }
-                )
-            },
-            reports = (0 until reportsArr.length()).map { i ->
-                val o = reportsArr.getJSONObject(i)
-                ReportedScene(
-                    o.optString("sceneId"), o.optString("title"), "",
-                    o.optInt("reportCount"), o.optString("reasons"), 0L
-                )
-            }
-        )
-    }
-
     suspend fun adminBlockUser(userId: String, blocked: Boolean, token: String): Unit = withColdStartRetry {
         obj(
             "POST",
@@ -486,11 +447,6 @@ object Api {
             admin = token,
             body = JSONObject().put("blocked", blocked)
         )
-        Unit
-    }
-
-    suspend fun adminRestoreScene(id: String, token: String): Unit = withColdStartRetry {
-        obj("POST", "/admin/public-scenes/${Uri.encode(id)}/restore", admin = token)
         Unit
     }
 

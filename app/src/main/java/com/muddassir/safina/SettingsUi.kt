@@ -63,7 +63,6 @@ fun SettingsScreen(
     onToggleDarkMode: () -> Unit,
     developerMode: Boolean,
     onToggleDeveloperMode: () -> Unit,
-    onOpenAdminDashboard: () -> Unit,
     onOpenProtection: () -> Unit,
     onSignIn: () -> Unit,
     onProfile: () -> Unit,
@@ -283,13 +282,6 @@ fun SettingsScreen(
                             "Show publishing tools in Read",
                             developerMode,
                             onToggleDeveloperMode
-                        )
-                        Divider()
-                        SettingsActionRow(
-                            title = "Admin dashboard",
-                            subtitle = "Scenes, users and reports",
-                            action = "Open",
-                            onClick = onOpenAdminDashboard
                         )
                         Divider()
                         SettingsActionRow(
